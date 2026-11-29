@@ -158,3 +158,20 @@ resolveAccountCatalog(nativeDefinitions, supplemental, grant, userPolicy)
 
 1. 选择策略继续完全沿用现有 Models 配置，还是增加明确的账号级“选择发现模型”能力？建议先沿用原有配置语义，避免一次 PR 改变用户配置所有权。
 2. 当前 DSH 原生编译 / adapter 是否已有完整模型描述的公开扩展接口？建议有则使用；无则前置提交最小接口，不在 Accounts 里复制私有 compiler 或改安装包。
+
+## 上游相关讨论与本提案的增量（2026-11-29 核对）
+
+DSH 官方仓库关闭 Issues，贡献反馈使用 GitHub Discussions。先前仅查 Issues 的空结果不能证明没有类似报告。以下已核对讨论正文与回复；核对时四条均未关闭。参考分支及验证结果来自贡献者报告，**不代表官方合入、维护者承诺或本插件已有能力**。
+
+- [DSH Discussion #3200 — GitHub Copilot's /models carries the capacities the catalog short-circuit assumes are missing](https://github.com/deepseek-ai/deepseek-harness/discussions/3200)：最直接的 Copilot 先例。列出 `supported_endpoints`、context/output limits、reasoning、vision 和可选性字段，解释静态目录 / 仅交集过滤为何挡住新 ID。报告的参考实现复用原生 provider、优先保留已知模型的 curated 描述，仅补未知 ID；还记录了协议映射顺序、Responses 的 `off` 限制、原生兼容信息不能完全从 `/models` 推导，以及插件打包 / 凭据接口障碍。Accounts 不能仅因元数据字段存在便推断安全兼容。
+- [DSH Discussion #7076 — a mixed-protocol catalog route cannot serve a model the installed catalog has not shipped](https://github.com/deepseek-ai/deepseek-harness/discussions/7076)：与按模型协议接入前置条件重合，明确建议 `models` 条目支持 `api`。route-level `api` 可能改变兄弟模型协议，不能作为 Accounts 的默认修复。讨论后续区分“某个模型已被上游目录收录”和“混合协议新 ID 的通用设计缺口”。
+- [DSH Discussion #13837 — Allow adding a model to a pi-ai provider without replacing its catalog](https://github.com/deepseek-ai/deepseek-harness/discussions/13837)：与可选的增量描述接口重合，要求保留目录更新、显式短名单和自定义 metadata，并处理同 ID 后续收录 / 撤销；明确不包含账号授权或自动发现。是本提案公共 runtime 前置接口的相关需求，而非现成接口。
+- [DSH Discussion #5681 — Catalog routes serve stale model snapshots; catalog-unknown models fail registration](https://github.com/deepseek-ai/deepseek-harness/discussions/5681)：同时覆盖静态 discovery 和未知 ID 注册拒绝，有贡献者参考分支。2026-11-27 的回复报告在 `0.2.2-rc.5` 和所核对的 main 提交仍存在；主要场景是 OpenCode/OpenRouter，不能当作 Accounts 多账号隔离已解决的证据。
+
+### 已覆盖与新增范围
+
+上游已有报告覆盖“静态目录过期”“Copilot rich metadata”“混合协议新 ID”“增量描述而非替换目录”，因此不应再把这些表述为无人提出的新发现。
+
+本插件 RFC 的新增约束是：**账号私有快照及授权隔离、同 ID 在不同账号下的能力覆盖、可信 Host-side 刷新生命周期、picker / Session / dispatch 绑定一致性，以及用户 Models 配置所有权**。共享模型定义可以复用，账号存在性、能力、授权与 revision 不能合并为全局并集。公共扩展应受限且可选，只接纳已实现协议的验证后描述，并在缺少公开能力时明确禁用补充功能。
+
+先在本插件仓库确认该边界与验收条件；若需要上游变更，优先在 #3200 补充 Accounts 的独立证据，并关联 #7076 / #13837 / #5681，而非重复创建宽泛目录过期议题。此次补充未向 DSH 上游发布评论或新讨论，也未验证 / 合入参考分支。
