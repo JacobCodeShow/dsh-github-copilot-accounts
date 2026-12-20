@@ -16,9 +16,13 @@ test("会话策略使用两个消费者隔离域，不替换原始全局服务�
   const insert = doc.flatMap((row) => row.insert ?? []);
   const policy = insert.find((row) => row.id === "copilot-default-model-policy");
   const controller = doc.find((row) => row.id === "session-controller");
+  const settingsController = doc.find((row) => row.id === "settings-controller");
   const expected = { agentDefaultModel: "copilot-session-default-model", llm: "copilot-session-llm" };
   assert.equal(controller.name, "@deepseek-ai/dsh-api-session-controller");
   assert.deepEqual(controller.isolate, expected);
+  assert.equal(settingsController.name, "@deepseek-ai/dsh-api-settings-controller");
+  assert.deepEqual(settingsController.isolate, expected);
+  assert.equal(settingsController.config, undefined);
   assert.deepEqual(policy.isolate, expected);
   assert.equal(policy.name, "dsh-github-copilot-accounts/default-model");
   assert.equal(controller.config, undefined);

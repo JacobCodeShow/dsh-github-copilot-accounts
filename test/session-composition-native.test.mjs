@@ -19,7 +19,7 @@ const present = ["@deepseek-ai/cordis/lib/index.js", "@deepseek-ai/cordis-plugin
 const load = (value) => import(path(value).href);
 const A = "copilot-auth/account-compose-a", B = "copilot-auth/account-compose-b", MAIN = "llm-pi-ai/github-copilot";
 const HOST = "dsh-github-copilot-accounts", DEFAULT = HOST + "/default-model", COMPACTION = HOST + "/session-compaction";
-const NATIVE_DEFAULT = "@deepseek-ai/dsh-agent-default-model", NATIVE_CONTROLLER = "@deepseek-ai/dsh-api-session-controller", NATIVE_COMPACTION = "@deepseek-ai/dsh-compaction-basic", NATIVE_PI = "@deepseek-ai/dsh-llm-pi-ai";
+const NATIVE_DEFAULT = "@deepseek-ai/dsh-agent-default-model", NATIVE_CONTROLLER = "@deepseek-ai/dsh-api-session-controller", NATIVE_SETTINGS_CONTROLLER = "@deepseek-ai/dsh-api-settings-controller", NATIVE_COMPACTION = "@deepseek-ai/dsh-compaction-basic", NATIVE_PI = "@deepseek-ai/dsh-llm-pi-ai";
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const original = (value, symbol) => value?.[symbol] ?? value;
 const grant = (letter) => ({ kind: "grant", payload: { type: "oauth", refresh: "FAKE_COMPOSE_" + letter + "_REFRESH", access: "FAKE_COMPOSE_" + letter + "_ACCESS", expires: Date.now() + 3600000,
@@ -86,6 +86,7 @@ for (const disabled of [false, true]) for (const order of ["native-first", "role
     import(name, outer) {
       if (name === NATIVE_DEFAULT) return Promise.resolve({ default: NativeDefault });
       if (name === NATIVE_CONTROLLER) return Promise.resolve({ default: Controller });
+      if (name === NATIVE_SETTINGS_CONTROLLER) return Promise.resolve({ inject: ["llm", "agentDefaultModel"], apply(ctx) { state.settingsModelCtx = ctx; } });
       if (name === NATIVE_COMPACTION) return Promise.resolve({ default: NativeBasic });
       if (name === NATIVE_PI) return Promise.resolve({ apply() {} }); // Wire boundary only, not a second LLM.
       if (name === DEFAULT) return Promise.resolve({ apply(ctx) { state.defaultFiber = installDefaultModelPolicy(ctx, Context); } });
@@ -117,7 +118,9 @@ for (const disabled of [false, true]) for (const order of ["native-first", "role
   const originalEntries = [
     { id: "agent-default-model", name: NATIVE_DEFAULT, config: { provider: "github-copilot", model: "gpt-5.4" } },
     { id: "compaction-basic", name: NATIVE_COMPACTION, disabled, config: { auto: true, modelPolicies: [{ provider: "github-copilot", model: "gpt-5.4", headroomTokens: 1234, maxTokens: 456 }] } },
-    { id: "session-controller", name: NATIVE_CONTROLLER }, { id: "llm-pi-ai", name: NATIVE_PI },
+    { id: "session-controller", name: NATIVE_CONTROLLER },
+    { id: "settings-controller", name: NATIVE_SETTINGS_CONTROLLER },
+    { id: "llm-pi-ai", name: NATIVE_PI },
   ];
   const patch = parseYaml(await readFile(new URL("../cordis.patch.yml", import.meta.url), "utf8")), warnings = [];
   const patchResult = include.applyEntryPatches(originalEntries, patch, (...args) => warnings.push(args));
@@ -154,6 +157,9 @@ for (const disabled of [false, true]) for (const order of ["native-first", "role
   assert.equal(controller.selectedDefault().provider, GLOBAL_COPILOT_ROUTE);
   assert.equal(root.get("llm").listProviders().some((value) => value.id === "github-copilot"), true);
   assert.equal(controller.providers().some((value) => value.id === "github-copilot"), false);
+  assert.equal(state.settingsModelCtx?.agentDefaultModel.currentSelection().provider, GLOBAL_COPILOT_ROUTE);
+  assert.equal(state.settingsModelCtx?.llm.listProviders().some((value) => value.id === "github-copilot"), false);
+  assert.equal(state.settingsModelCtx?.llm.listProviders().some((value) => value.id === GLOBAL_COPILOT_ROUTE), true);
   assert.equal((await controller.models(GLOBAL_COPILOT_ROUTE))[0].provider, GLOBAL_COPILOT_ROUTE);
   assert.equal((await controller.models(accountRouteId(A)))[0].provider, accountRouteId(A));
   assert.deepEqual(writes, []); assert.equal(root.get("copilotAccounts") !== undefined, true);

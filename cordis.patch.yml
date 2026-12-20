@@ -24,10 +24,19 @@
     compaction: copilot-session-compaction-backing
   inject:
     - copilotCompactionControls
-# Only the Session controller sees policy/catalog facades. Original global
-# services, configuration entries and native protocol implementations stay intact.
+# Only the Session and Settings/Model controllers see policy/catalog facades.
+# In DSH 0.3.x, ModelController (`models/catalog`) moved into settings-controller;
+# isolating both ensures the model picker hides the raw builtin `github-copilot`
+# group and serves the managed `copilot-default` catalog across Web and Remote.
+# Original global services, configuration entries and native protocol
+# implementations stay intact.
 - id: session-controller
   name: '@deepseek-ai/dsh-api-session-controller'
+  isolate:
+    agentDefaultModel: copilot-session-default-model
+    llm: copilot-session-llm
+- id: settings-controller
+  name: '@deepseek-ai/dsh-api-settings-controller'
   isolate:
     agentDefaultModel: copilot-session-default-model
     llm: copilot-session-llm
