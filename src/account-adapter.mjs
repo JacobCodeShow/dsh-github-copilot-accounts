@@ -329,10 +329,11 @@ export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProv
     const liveDescriptors = Array.isArray(grant.account?.liveModels) ? grant.account.liveModels : [];
     if (liveDescriptors.length === 0) return baseFiltered;
     // Synthesize SDK-unknown live models for this account when the model is
-    // permitted by the account's live availability. Native SDK entries always
-    // take precedence, and unknown wire protocols are ignored safely.
-    const sdkIds = new Set(sdkCatalog.map((m) => m.id));
-    const unknownDescriptors = liveDescriptors.filter((d) => typeof d?.id === "string" && !sdkIds.has(d.id)
+    // permitted by the account's live availability. Both compiled catalog
+    // entries (including hand-declared models) and native SDK entries take
+    // precedence, and unknown wire protocols are ignored safely.
+    const knownIds = new Set([...sdkCatalog.map((m) => m.id), ...catalog.map((m) => m.id)]);
+    const unknownDescriptors = liveDescriptors.filter((d) => typeof d?.id === "string" && !knownIds.has(d.id)
       && (selectedIds === undefined || selectedIds.has(d.id)));
     if (unknownDescriptors.length === 0) return baseFiltered;
     // Respect explicit user-owned empty lists (`models: []` compiled to empty).
