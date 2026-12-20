@@ -141,7 +141,13 @@ test("installed Config/apply/private Context preserve real configured models, ov
   assert.equal(models[0].thinkingLevelMap.high, "high"); assert.equal(models[0].thinkingLevelMap.medium, null);
   assert.equal(models[0].compat.supportsDeveloperRole, false);
   assert.equal(defaults.configuredMaxTokens.get(chosen.id), 1234); assert.equal(defaults.modelErrors.size, 0);
-  for (const key of ["reasoning", "thinkingBudgets", "cacheRetention", "transport", "timeoutMs", "streamIdleTimeoutMs", "maxRequestImageBytes", "maxRequestImages", "imageOffloadCountQuantum", "requestImagePixelBudget", "requestImageMaxBytes", "headers"]) assert.deepEqual(defaults[key], raw[key], key);
+  for (const key of ["reasoning", "thinkingBudgets", "cacheRetention", "transport", "timeoutMs", "streamIdleTimeoutMs", "maxRequestImageBytes", "maxRequestImages", "imageOffloadCountQuantum", "requestImagePixelBudget", "headers"]) assert.deepEqual(defaults[key], raw[key], key);
+  // DSH 0.2.x keeps `requestImageMaxBytes`; DSH 0.3.x maps it to `maxImageBytes` + `requestImageBudgetCount`.
+  if (Object.hasOwn(defaults, "requestImageMaxBytes")) assert.deepEqual(defaults.requestImageMaxBytes, raw.requestImageMaxBytes, "requestImageMaxBytes");
+  else {
+    assert.deepEqual(defaults.maxImageBytes, raw.requestImageMaxBytes, "maxImageBytes");
+    assert.equal(typeof defaults.requestImageBudgetCount, "number");
+  }
   assert.equal(defaults.apiKeyEnv, undefined);
   assert.deepEqual(defaults.retryPolicy, { mode: "normal", maxRetries: 2, retryableCodes: ["TIMEOUT"], initialDelayMs: 100, maxDelayMs: 200, jitterRatio: 0 });
   const [{ PiAiAdapter }, { LlmAdapter, LlmError }] = await Promise.all([import(runtimeUrl.href), import(new URL("@deepseek-ai/dsh-llm/lib/index.js", root).href)]);

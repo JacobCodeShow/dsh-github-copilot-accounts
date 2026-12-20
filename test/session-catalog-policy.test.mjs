@@ -52,3 +52,12 @@ test("missing public runtime capability fails before exposing a partial facade",
   const f=fixture();delete f.backing.prepareCall;
   assert.throws(()=>createSessionLlmCatalogPolicy(f.backing),/Unsupported Session LLM catalog interface/);
 });
+
+test("DSH 0.3.x isModelInCatalog is forwarded and hides builtin github-copilot when managed is ready",async()=>{
+  const f=fixture();
+  f.backing.isModelInCatalog=async function(provider,model){f.calls.push({name:"isModelInCatalog",args:[provider,model]});return model==="gpt-5.4";};
+  const facade=createSessionLlmCatalogPolicy(f.backing,{isManagedReady:()=>true});
+  assert.equal(await facade.isModelInCatalog("github-copilot","gpt-5.4"),false);
+  assert.equal(await facade.isModelInCatalog(GLOBAL_COPILOT_ROUTE,"gpt-5.4"),true);
+  assert.equal(await facade.isModelInCatalog("other","gpt-5.4"),true);
+});

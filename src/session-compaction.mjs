@@ -34,7 +34,13 @@ const restart = () => new SessionCompactionError("Compaction policy/control chan
 export async function resolveSessionCompactionControls({ Context, BasicCompactionEngine, raw = {} }) {
   const root = new Context();
   try {
-    for (const service of ["llm", "sessions", "tokenMeter", "compaction"]) if (root.get(service) !== undefined) throw new SessionCompactionError();
+    for (const service of ["llm", "sessions", "tokenMeter", "compaction", "sessionProjections"]) if (root.get(service) !== undefined) throw new SessionCompactionError();
+    // DSH >=0.3.0 registers an answered-route projection inside BasicCompactionEngine's
+    // constructor. Supply a no-op local stub on this throwaway Context so config
+    // resolution remains side-effect-free across both 0.2.x and 0.3.x.
+    root.provide("sessionProjections", Object.freeze({
+      register: () => Promise.resolve(Object.freeze({ stateOf: () => undefined, dispose: () => {} })),
+    }));
     const parsed = BasicCompactionEngine.Config(copy(raw));
     // Auto hooks in this throwaway root are never dispatched and are disposed.
     const native = new BasicCompactionEngine(root, parsed);
@@ -145,7 +151,7 @@ export function createSessionCompactionEngine({ BasicCompactionEngine, Context, 
 }
 
 function installRestartGuard(ctx, Context, entry, realmName, label, configKey, disabled) {
-  const root = ctx.root;
+  const root = Context.root !== undefined ? ctx[Context.root] : ctx.root;
   let records = root[RESTART];
   if (!records) {
     records = new Map(); root[RESTART] = records;

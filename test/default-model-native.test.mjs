@@ -11,7 +11,7 @@ import { installDefaultModelPolicy, installRestartBoundary } from "../src/defaul
 
 const modules = new URL("../../dsh-session-account-review/installed/dsh/node_modules/", import.meta.url);
 const url = (path) => new URL(path, modules);
-const present = ["@deepseek-ai/cordis/lib/index.js", "@deepseek-ai/cordis-plugin-loader/lib/index.js", "@deepseek-ai/cordis-plugin-include/lib/index.js", "@deepseek-ai/dsh-agent-default-model/lib/index.js", "@deepseek-ai/dsh-api-session-controller/lib/index.js", "js-yaml/index.js"].every((path) => existsSync(url(path)));
+const present = ["@deepseek-ai/cordis/lib/index.js", "@deepseek-ai/cordis-plugin-loader/lib/index.js", "@deepseek-ai/cordis-plugin-include/lib/index.js", "@deepseek-ai/dsh-agent-default-model/lib/index.js", "@deepseek-ai/dsh-api-session-controller/lib/index.js"].every((path) => existsSync(url(path)));
 const options = { skip: present ? false : "optional complete extracted Cordis/DSH installation fixture absent" };
 const deferred = () => { let resolve; const promise = new Promise((done) => { resolve = done; }); return { promise, resolve }; };
 
@@ -24,7 +24,7 @@ async function runtime(t) {
     import(url("@deepseek-ai/cordis-plugin-include/lib/index.js").href), import(url("@deepseek-ai/dsh-agent-default-model/lib/index.js").href),
     import(url("@deepseek-ai/dsh-typert-protocol/lib/index.js").href),
   ]);
-  return { ...cordis, ...protocol, Loader: loader.default, applyPatches: include.applyEntryPatches, NativeDefault: native.default };
+  return { ...cordis, ...protocol, Loader: loader.default, applyPatches: (...args) => { const out = include.applyEntryPatches(...args); return Array.isArray(out) ? out : out.data; }, NativeDefault: native.default };
 }
 
 async function fixture(t, { pending = false, controllerScoped = true, llmScoped = true, expectedModuleName = "cordis:controller", managedReady = false, catalogCheck = false } = {}) {
@@ -35,6 +35,7 @@ async function fixture(t, { pending = false, controllerScoped = true, llmScoped 
   llm.listProviders = () => [{id:"github-copilot"},{id:GLOBAL_COPILOT_ROUTE},{id:"other-provider"}];
   let managedModels = [{id:"gpt-5.4"}];
   llm.listModels = async (provider) => provider === GLOBAL_COPILOT_ROUTE ? managedModels : [{id:"gpt-5.4"}];
+  llm.isModelInCatalog = async (provider, model) => (await llm.listModels(provider)).some((entry) => entry.id === model);
   llm.resolveCallConfig = async (value) => value;
   root.provide("llm", llm);
   let engineReady = managedReady;
@@ -61,12 +62,12 @@ async function fixture(t, { pending = false, controllerScoped = true, llmScoped 
   const availableStart=source.indexOf("async function modelAvailable(ctx, selection) {");
   const availableEnd=source.indexOf("\n}",availableStart)+2;
   const modelAvailable=new Function("RemoteError",`return (${source.slice(availableStart,availableEnd)})`)(api.RemoteError);
-  const Commands = new Function("ReasoningEffortId", "RemoteError", "remoteErrorOf", "modelAvailable", `return class {
+  const Commands = new Function("ReasoningEffortId", "brandString", "RemoteError", "remoteErrorOf", "modelAvailable", `return class {
     constructor(ctx) { this.ctx=ctx; this.agents={serializeImageAdmission:(_,fn)=>fn()}; }
     resolveAgent() { return Promise.resolve({model:{select:(value)=>this.capture(value)}}); }
     async requireModel(request) { this.started(); await this.wait(); if(this.catalogCheck && !await modelAvailable(this.ctx,request)) throw new RemoteError("session/model-unavailable","Model unavailable",{}); }
     ${actualMethod}
-  }`)((value) => value, api.RemoteError, api.remoteErrorOf, modelAvailable);
+  }`)((value) => value, (value) => value, api.RemoteError, api.remoteErrorOf, modelAvailable);
   class Controller extends api.Service {
     static inject = ["agentDefaultModel", "llm"];
     constructor(ctx) {

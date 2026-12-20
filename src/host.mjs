@@ -40,16 +40,27 @@ function findCatalogFile() {
 
 // 读取 pi-ai 内置目录的 github-copilot 模型 id → 协议映射。只读不改。
 // 定位/解析失败返回 null（调用方回退 listModels 交集，见下）。
+// pi-ai >=0.99.0 将聊天目录键写成 `chat:<id>`，此处按裸 id 规范化，同时保留旧裸键兼容。
+export function parseCatalogModelIds(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const byId = {};
+  for (const [api, section] of Object.entries(data)) {
+    if (!section || typeof section !== "object" || Array.isArray(section)) continue;
+    for (const [key, entry] of Object.entries(section)) {
+      const id = key.startsWith("chat:") ? key.slice(5) : key;
+      if (!id) continue;
+      if (entry && typeof entry === "object" && typeof entry.id === "string" && entry.id !== id) continue;
+      byId[id] ??= api;
+    }
+  }
+  return Object.keys(byId).length > 0 ? byId : null;
+}
+
 function readCatalogModelIds() {
   try {
     const dataFile = findCatalogFile();
     if (!dataFile) return null;
-    const data = JSON.parse(readFileSync(dataFile, "utf8"));
-    const byId = {};
-    for (const [api, section] of Object.entries(data)) {
-      for (const id of Object.keys(section ?? {})) byId[id] ??= api;
-    }
-    return byId;
+    return parseCatalogModelIds(JSON.parse(readFileSync(dataFile, "utf8")));
   } catch { /* 安装树结构变化时回退 */ }
   return null;
 }

@@ -5,18 +5,21 @@ import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
 import { installSessionCompaction, createSessionCompactionEngine, expandSessionCompactionPolicies } from '../src/session-compaction.mjs';
 import { accountRouteId, GLOBAL_COPILOT_ROUTE as G } from '../src/account-route-id.mjs';
+import { loadSessionRuntime, installTestSessionServices, createTestSession } from './helpers/native-session.mjs';
 const base = new URL('../../dsh-session-account-review/installed/dsh/node_modules/', import.meta.url);
 const load = p => import(new URL(p, base));
 const nativeOptions = { skip: !existsSync(new URL('@deepseek-ai/dsh-compaction-basic/lib/index.js', base)) };
 const A=accountRouteId('copilot-auth/account-a'), B=accountRouteId('copilot-auth/account-b');
 const NATIVE='@deepseek-ai/dsh-compaction-basic', ROLE='dsh-github-copilot-accounts/session-compaction', REALM='copilot-session-compaction-backing';
 async function fixture(t,{disabled=false,auto=true,first='native',config={},failPublic=false}={}) {
-  const [{Context},{Loader,interpolate},{BasicCompactionEngine:Native},sessions]=await Promise.all([
-    load('@deepseek-ai/cordis/lib/index.js'),load('@deepseek-ai/cordis-plugin-loader/lib/index.js'),load(NATIVE+'/lib/index.js'),load('@deepseek-ai/dsh-session/lib/index.js')]);
+  const [{Context},{Loader,interpolate},{BasicCompactionEngine:Native},sessions,projectionMod]=await Promise.all([
+    load('@deepseek-ai/cordis/lib/index.js'),load('@deepseek-ai/cordis-plugin-loader/lib/index.js'),load(NATIVE+'/lib/index.js'),loadSessionRuntime(base),
+    existsSync(new URL('@deepseek-ai/dsh-session-projection/lib/index.js', base)) ? load('@deepseek-ai/dsh-session-projection/lib/index.js') : Promise.resolve({})]);
   const root=new Context(),calls=[],metadata=[],state={};
   t.after(()=>root.fiber.dispose());
   root.provide('logger',{info(){},warn(){},error(){},debug(){}});
-  new sessions.SessionStore(root);
+  installTestSessionServices(root,sessions);
+  if (typeof projectionMod.default === 'function') new projectionMod.default(root);
   root.provide('llm',{resolveModelInfo:async()=>({context:{contextWindow:10000},defaultMaxTokens:100}),async *stream(request){
     calls.push(request);if(request.provider===A)throw new Error('FAKE_ACCOUNT_A_QUOTA');
     yield {type:'block-start',index:0,blockType:'text'};yield {type:'text-delta',index:0,text:'safe summary'};
@@ -24,7 +27,7 @@ async function fixture(t,{disabled=false,auto=true,first='native',config={},fail
   }});
   root.provide('tokenMeter',{measure(session){const nodes=session.surface.nodes.map(seq=>({seq,tokens:session.surface.replaceGeneration>0?10:5000,heuristicTokens:5000}));return{nodes,totalTokens:nodes.reduce((n,x)=>n+x.tokens,0)};},estimateMessage(){return 10;}});
   root.provide('credentials',{async listRecords(){metadata.push(true);return['a','b'].map(x=>({kind:'grant',key:'copilot-auth/account-'+x}));},readRecord(){assert.fail('compaction must never read grant payloads');}});
-  class MaybeFail extends Native { constructor(ctx,cfg){super(ctx,cfg);if(failPublic&&ctx.root===root&&cfg.auto!==false)throw new Error('FAKE_PUBLIC_FAILURE');} }
+  class MaybeFail extends Native { constructor(ctx,cfg){super(ctx,cfg);const r=Context.root!==undefined?ctx[Context.root]:ctx.root;if(failPublic&&r===root&&cfg.auto!==false)throw new Error('FAKE_PUBLIC_FAILURE');} }
   const Basic=failPublic?MaybeFail:Native;
   class MemoryLoader extends Loader {commit(){};import(name,outer){
     if(name===NATIVE)return Promise.resolve({default:Native});
@@ -37,7 +40,7 @@ async function fixture(t,{disabled=false,auto=true,first='native',config={},fail
   await root.loader.root.update(first==='native'?[original,role]:[role,original]);await root.loader.await();
   if(failPublic)await assert.rejects(state.task.await(),/FAKE_PUBLIC_FAILURE/);else await state.task?.await();
   function agent(){
-    const session=root.sessions.create('fake-session-'+Math.random(),{meta:{createdAt:1000,cwd:process.cwd()}});
+    const session=createTestSession(root.sessions,sessions,'fake-session-'+Math.random(),{meta:{createdAt:1000,cwd:process.cwd()}});
     session.append('request/header',{header:{config:{provider:A,model:'chat'}},reason:'initial'});
     session.append('user/message',{role:'user',content:[{type:'text',text:'old history 1'}]},{surfaceOp:'append'});
     session.append('user/message',{role:'user',content:[{type:'text',text:'old history 2'}]},{surfaceOp:'append'});
@@ -67,8 +70,13 @@ for(const first of ['native','role'])test('enabled original/public composition '
 test('real native automatic model-switch pressure transaction records summary on B and never calls exhausted A',nativeOptions,async(t)=>{
   const f=await fixture(t),agent=f.agent(),old=structuredClone(agent.session.requestHeader());
   const proposed={provider:B,model:'chat'};
-  const result=await f.root.waterfall('agent/request',{agent,signal:new AbortController().signal},()=>proposed);
-  assert.equal(result,proposed);assert.deepEqual(f.calls.map(x=>x.provider),[B]);
+  // DSH 0.2.x triggers model-switch compaction on agent/request; DSH 0.3.x triggers it on agent/pre-step.
+  await f.root.waterfall('agent/pre-step',{agent,modelSelection:proposed,signal:new AbortController().signal},()=>undefined);
+  if(f.calls.length===0){
+    const result=await f.root.waterfall('agent/request',{agent,signal:new AbortController().signal},()=>proposed);
+    assert.equal(result,proposed);
+  }
+  assert.deepEqual(f.calls.map(x=>x.provider),[B]);
   assert.equal(f.calls[0].purpose,'compaction');
   assert.deepEqual(agent.session.requestHeader(),old,'old immutable request header must not be rewritten');
   const summary=agent.session.snapshotEvents().find(x=>x.type==='compaction/summary');
@@ -84,7 +92,10 @@ test('real native pre-step pressure uses driver-captured B, not later mutable pe
 
 test('explicit summary provider/model override C remains authoritative',nativeOptions,async(t)=>{
   const f=await fixture(t,{config:{summarizationProvider:'explicit-summary',summarizationModel:'summary-model'}}),agent=f.agent();
-  await f.root.waterfall('agent/request',{agent,signal:new AbortController().signal},()=>({provider:B,model:'chat'}));
+  await f.root.waterfall('agent/pre-step',{agent,modelSelection:{provider:B,model:'chat'},signal:new AbortController().signal},()=>undefined);
+  if(f.calls.length===0){
+    await f.root.waterfall('agent/request',{agent,signal:new AbortController().signal},()=>({provider:B,model:'chat'}));
+  }
   assert.deepEqual(f.calls.map(x=>[x.provider,x.model]),[['explicit-summary','summary-model']]);
 });
 
@@ -127,7 +138,10 @@ test('policy-sensitive warm alias fails explicitly before old-account compaction
 
 test('model-specific inherited explicit summary override is used during real native pricing',nativeOptions,async(t)=>{
   const f=await fixture(t,{config:{modelPolicies:[{provider:'github-copilot',model:'chat',summarizationProvider:'explicit-family',summarizationModel:'s',maxTokens:111}]}}),agent=f.agent();
-  await f.root.waterfall('agent/request',{agent,signal:new AbortController().signal},()=>({provider:B,model:'chat'}));
+  await f.root.waterfall('agent/pre-step',{agent,modelSelection:{provider:B,model:'chat'},signal:new AbortController().signal},()=>undefined);
+  if(f.calls.length===0){
+    await f.root.waterfall('agent/request',{agent,signal:new AbortController().signal},()=>({provider:B,model:'chat'}));
+  }
   assert.equal(f.calls.length,1);assert.equal(f.calls[0].provider,'explicit-family');assert.equal(f.calls[0].maxTokens,111);
 });
 

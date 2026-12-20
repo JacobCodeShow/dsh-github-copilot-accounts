@@ -48,7 +48,7 @@ export function installRestartBoundary(ctx, Context) {
   if (tree === undefined || scopes.some(({realmName,label}) => typeof realmName !== "string" || typeof label !== "symbol")) {
     throw new Error("Copilot restart boundary requires a named Loader policy realm");
   }
-  const root = ctx.root;
+  const root = Context.root !== undefined ? ctx[Context.root] : ctx.root;
   let state = root[RESTART_BOUNDARIES];
   if (state === undefined) {
     state = { trees: new Map() };

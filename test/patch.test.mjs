@@ -47,8 +47,8 @@ test("策略子模块与完整 Host 模块会随 sideload 包分发，版本约�
   const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"));
   assert.equal(pkg.exports["./default-model"], "./src/default-model.mjs");
   assert.ok(pkg.files.includes("src/*.mjs"));
-  assert.equal(pkg.engines.dsh, "^0.2.2-rc.1");
-  assert.equal(pkg.peerDependencies["@deepseek-ai/cordis"], "~4.1.0");
+  assert.equal(pkg.engines.dsh, ">=0.2.2-rc.1");
+  assert.equal(pkg.peerDependencies["@deepseek-ai/cordis"], ">=4.1.0 <5.0.0");
   assert.equal(pkg.version, lock.version);
   assert.equal(pkg.version, lock.packages[""].version);
   assert.deepEqual(pkg.engines, lock.packages[""].engines);

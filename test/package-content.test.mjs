@@ -27,7 +27,7 @@ test("every published Host relative import is present in the package allowlist",
 
 test("manifest and lockfile declare the Settings API runtime requirement consistently", () => {
   const lock = JSON.parse(readFileSync(resolve(root, "package-lock.json"), "utf8"));
-  assert.equal(pkg.engines.dsh, "^0.2.2-rc.1");
+  assert.equal(pkg.engines.dsh, ">=0.2.2-rc.1");
   assert.deepEqual(lock.packages[""].engines, pkg.engines);
 });
 
