@@ -1,4 +1,5 @@
 import { normalizeDomain } from "./shared.mjs";
+import { projectLiveModelMetadata } from "./live-model-synthesis.mjs";
 
 export class AccountRefreshHttpError extends Error {
   constructor(message, status) { super(message); this.name = "AccountRefreshHttpError"; this.code = "ACCOUNT_REFRESH_HTTP"; if (status !== undefined) this.status = status; }
@@ -13,13 +14,27 @@ const HEADERS = Object.freeze({
 // changing subscription policy. Individual's all-picker-false fallback is NOT
 // applied to enterprise endpoints. Unknown/new ids remain harmless metadata:
 // the account adapter intersects them with its configured native catalog.
-export function parseAccountModelIds(raw, individual = false) {
+export function parseAccountModels(raw, individual = false) {
   if (!Array.isArray(raw?.data)) throw new AccountRefreshHttpError("Invalid Copilot account model catalog");
   const models = raw.data.filter((item) => item && typeof item === "object" && typeof item.id === "string"
     && item.id !== "" && item.capabilities?.supports?.tool_calls !== false);
   let available = models.filter((item) => item.model_picker_enabled === true && item.policy?.state !== "disabled");
   if (individual && available.length === 0) available = models.filter((item) => item.policy?.state === "enabled");
-  return [...new Set(available.map((item) => item.id))];
+  const seen = new Set();
+  const availableModelIds = [];
+  const availableModels = [];
+  for (const item of available) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    availableModelIds.push(item.id);
+    const projected = projectLiveModelMetadata(item);
+    if (projected !== undefined) availableModels.push(projected);
+  }
+  return { availableModelIds, availableModels };
+}
+
+export function parseAccountModelIds(raw, individual = false) {
+  return parseAccountModels(raw, individual).availableModelIds;
 }
 function modelEndpoint(baseUrl, domain) {
   let url;
@@ -73,10 +88,11 @@ export function createAccountRefreshHttp({ fetchImpl = (...args) => fetch(...arg
       enterpriseUrl: domain === "github.com" ? undefined : domain }); }
     catch { throw new AccountRefreshHttpError("Copilot account endpoint resolution failed"); }
     const endpoint = modelEndpoint(auth?.baseUrl, domain);
-    const availableModelIds = parseAccountModelIds(await request(endpoint.url, { headers: modelHeaders }), endpoint.individual);
+    const { availableModelIds, availableModels } = parseAccountModels(await request(endpoint.url, { headers: modelHeaders }), endpoint.individual);
     // Updating expiry alone would otherwise starve the native OAuth refresh that
     // updates availableModelIds. Persist both atomically under the same slot lock.
     return { access: data.token, expires, availableModelIds,
+      ...(availableModels.length === 0 ? {} : { availableModels }),
       ...(data.refresh_in === undefined ? {} : { refreshIn: data.refresh_in }) };
   };
 }

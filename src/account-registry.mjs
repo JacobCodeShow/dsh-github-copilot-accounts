@@ -13,9 +13,18 @@ function descriptor(slot) {
     avatarUrl: typeof account.avatarUrl === "string" ? account.avatarUrl : undefined,
     label: `${domain}/${login ?? "Recovered account"}` };
 }
-const modelKey = (slot) => slot.payload?.availableModelIds === undefined ? "native"
-  : Array.isArray(slot.payload.availableModelIds) && slot.payload.availableModelIds.every((id) => typeof id === "string")
-    ? JSON.stringify([...new Set(slot.payload.availableModelIds)].sort()) : "invalid";
+const modelKey = (slot) => {
+  if (slot.payload?.availableModelIds === undefined) return "native";
+  if (!Array.isArray(slot.payload.availableModelIds) || !slot.payload.availableModelIds.every((id) => typeof id === "string")) return "invalid";
+  const ids = [...new Set(slot.payload.availableModelIds)].sort();
+  const live = Array.isArray(slot.payload?.account?.liveModels)
+    ? slot.payload.account.liveModels
+      .filter((m) => m && typeof m.id === "string")
+      .map((m) => [m.id, m.api, m.contextWindow, m.maxTokens, m.name, m.input, m.reasoningEfforts ?? null])
+      .sort((a, b) => a[0].localeCompare(b[0]))
+    : [];
+  return JSON.stringify({ ids, live });
+};
 const detachProfile = (profile) => {
   try { return structuredClone(profile); }
   catch { throw new AccountRegistryError("Account profile is unavailable", "ACCOUNT_PROFILE_INVALID"); }
