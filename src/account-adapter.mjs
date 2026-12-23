@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { accountCredentialIdentity } from "./account-identity.mjs";
 import { ACCOUNT_REQUEST_CONTEXT } from "./account-request-context.mjs";
 import { GLOBAL_COPILOT_ROUTE, isAccountRoute, accountRouteId } from "./account-route-id.mjs";
+import { mergeLiveSynthesizedModels } from "./live-model-synthesis.mjs";
 
 export const NATIVE_COPILOT_PROVIDER = "github-copilot";
 const AFFINITY_HEADERS = ["session_id", "x-session-id", "x-session-affinity", "x-client-request-id"];
@@ -198,7 +199,7 @@ const DEFAULT_PROFILE = Object.freeze({
  */
 export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProvider,
   credentials, accountId, routeId, displayName = routeId, profileDefaults = {},
-  isEnabled = () => true, modelIds, resolveAttachments, resolveImageAccess,
+  isEnabled = () => true, modelIds, explicitModels = false, resolveAttachments, resolveImageAccess,
   prepareHeaders, onReplayDegrade, beforeDispatch, requestScope, LlmError = AccountAdapterError } = {}) {
   const fail = (message, code) => new LlmError(message, code);
   if (typeof LlmAdapter !== "function" || typeof PiAiAdapter !== "function" || typeof createNativeProvider !== "function") {
@@ -225,6 +226,8 @@ export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProv
   if (!Array.isArray(catalog) || catalog.some((m) => !isObject(m) || m.provider !== NATIVE_COPILOT_PROVIDER || typeof m.id !== "string")) {
     throw fail("Invalid native Copilot model catalog", "INVALID_ACCOUNT_CONFIG");
   }
+  const sdkExemplars = typeof native.getSdkModels === "function" ? clone(native.getSdkModels()) : catalog;
+  const sdkCatalog = Array.isArray(sdkExemplars) && sdkExemplars.length > 0 ? sdkExemplars : catalog;
   if (modelIds !== undefined && (!Array.isArray(modelIds) || modelIds.some((id) => typeof id !== "string"))) {
     throw fail("Invalid account model selection", "INVALID_ACCOUNT_CONFIG");
   }
@@ -271,7 +274,7 @@ export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProv
     return Object.hasOwn(GUARD_MESSAGES, code) ? fail(GUARD_MESSAGES[code], code) : undefined;
   };
   const installModels = (models) => {
-    const signature = JSON.stringify(models.map((m) => m.id));
+    const signature = JSON.stringify(models.map((m) => [m.id, m.api, m.contextWindow, m.maxTokens, m.name]));
     if (signature === modelSignature) return;
     const ownedModels = clone(models);
     const piProvider = { ...native, getModels: () => ownedModels, getAllModels: () => ownedModels,
@@ -323,7 +326,22 @@ export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProv
       }
       allowed = new Set(grant.availableModelIds);
     }
-    return catalog.filter((m) => (allowed === undefined || allowed.has(m.id)) && (selectedIds === undefined || selectedIds.has(m.id)));
+    const baseFiltered = catalog.filter((m) => (allowed === undefined || allowed.has(m.id)) && (selectedIds === undefined || selectedIds.has(m.id)));
+    const liveDescriptors = Array.isArray(grant.account?.liveModels) ? grant.account.liveModels : [];
+    if (liveDescriptors.length === 0) return baseFiltered;
+    // Synthesize SDK-unknown live models for this account when the model is
+    // permitted by the account's live availability. Both compiled catalog
+    // entries (including hand-declared models) and native SDK entries take
+    // precedence, and unknown wire protocols are ignored safely.
+    const knownIds = new Set([...sdkCatalog.map((m) => m.id), ...catalog.map((m) => m.id)]);
+    const unknownDescriptors = liveDescriptors.filter((d) => typeof d?.id === "string" && !knownIds.has(d.id)
+      && (selectedIds === undefined || selectedIds.has(d.id)));
+    if (unknownDescriptors.length === 0) return baseFiltered;
+    // Respect explicit user-owned empty lists (`models: []` compiled to empty).
+    if (explicitModels && catalog.length === 0) return baseFiltered;
+    const mergedWithSdk = mergeLiveSynthesizedModels(sdkCatalog, unknownDescriptors, allowed);
+    const synthesized = mergedWithSdk.slice(sdkCatalog.length);
+    return synthesized.length === 0 ? baseFiltered : [...baseFiltered, ...synthesized];
   };
   const requireModel = (models, model) => {
     if (!models.some((entry) => entry.id === model)) throw fail("Model is not available for this Copilot account", "UNKNOWN_MODEL");
@@ -388,7 +406,7 @@ export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProv
       catch { abort(signal); throw fail("Copilot account identity is unavailable", "ACCOUNT_UNAVAILABLE"); }
       const inherited = options[ACCOUNT_REQUEST_CONTEXT];
       const logicalProvider = typeof inherited?.logicalProvider === "string" ? inherited.logicalProvider : routeId;
-      const apiContext = catalog.find((entry) => entry.id === model)?.api;
+      const apiContext = models.find((entry) => entry.id === model)?.api ?? catalog.find((entry) => entry.id === model)?.api;
       if (requestScope !== undefined) {
         try {
           scope = await waitFor(Promise.resolve().then(() => requestScope(Object.freeze({

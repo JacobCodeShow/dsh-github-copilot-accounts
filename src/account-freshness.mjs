@@ -2,6 +2,7 @@
 // injected; this module never requests an endpoint, reads env, or uses shared auth.
 import { createHash } from "node:crypto";
 import { normalizeDomain } from "./shared.mjs";
+import { isValidLiveModelDescriptor } from "./live-model-synthesis.mjs";
 
 const SLOT = /^copilot-auth\/account-[a-z0-9-]+$/;
 const MIN_SECONDS = 5 * 60, MAX_SECONDS = 60 * 60, DEFAULT_SECONDS = 25 * 60;
@@ -136,7 +137,9 @@ export function createAccountFreshness({ credentials, refreshAccess, now = Date.
         || typeof result.expires !== "number" || !Number.isFinite(result.expires) || result.expires <= completedAt
         || (result.refreshIn !== undefined && (typeof result.refreshIn !== "number" || !Number.isFinite(result.refreshIn)))
         || (result.availableModelIds !== undefined && (!Array.isArray(result.availableModelIds)
-          || result.availableModelIds.some((id) => typeof id !== "string" || id.length === 0))))) {
+          || result.availableModelIds.some((id) => typeof id !== "string" || id.length === 0)))
+        || (result.availableModels !== undefined && (!Array.isArray(result.availableModels)
+          || result.availableModels.some((entry) => !isValidLiveModelDescriptor(entry)))))) {
         failure = fail("Invalid Copilot access refresh result", "ACCOUNT_REFRESH_INVALID");
       }
       // Normally serialized writers cannot alter this key while its lock is held.
@@ -159,7 +162,8 @@ export function createAccountFreshness({ credentials, refreshAccess, now = Date.
       const nextRefreshAt = completedAt + seconds * 1000;
       delete latestAccount.accessRefreshFailureFor;
       delete latestAccount.accessRefreshRetryAfter;
-      next.account = { ...latestAccount, accessRefreshAfter: nextRefreshAt, accessRefreshFor: fingerprint(next) };
+      next.account = { ...latestAccount, accessRefreshAfter: nextRefreshAt, accessRefreshFor: fingerprint(next),
+        ...(result.availableModels === undefined ? {} : { liveModels: copy(result.availableModels) }) };
       outcome = { refreshed: true, nextRefreshAt };
       return { ...latest, payload: next };
     }));

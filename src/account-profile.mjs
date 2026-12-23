@@ -101,6 +101,7 @@ export async function compileAccountProfile({ Context, Config, applyPiAi, create
         throw fail("Native Copilot provider factory shape is unsupported", "ACCOUNT_RUNTIME_UNAVAILABLE");
       }
       const ownedModels = copy(models);
+      const rawSdkModels = typeof fresh.getModels === "function" ? copy(fresh.getModels()) : ownedModels;
       // Native compilation materializes policy but reuseCatalogProvider drops
       // filterModels. Start from a NEW raw provider's stateless implementations,
       // retaining credential-dependent filtering and all safe optional operations.
@@ -108,6 +109,7 @@ export async function compileAccountProfile({ Context, Config, applyPiAi, create
         ...(provider.baseUrl === undefined ? {} : { baseUrl: provider.baseUrl }),
         ...(fresh.headers === undefined ? {} : { headers: copy(fresh.headers) }),
         auth: cloneAuth(provider.auth), getModels: () => ownedModels, getAllModels: () => ownedModels,
+        getSdkModels: () => copy(rawSdkModels),
         stream: (model, context, options) => fresh.stream(model, context, options),
         streamSimple: (model, context, options) => fresh.streamSimple(model, context, options) };
       for (const method of ["filterModels", "filterAllModels", "fetchDeferred", "cancelDeferred", "generateImages", "classify"]) {
@@ -117,7 +119,8 @@ export async function compileAccountProfile({ Context, Config, applyPiAi, create
       // settings-owned compiled model catalog (the native compiler does likewise).
       return result;
     };
-    result = { profileDefaults, createNativeProvider };
+    const explicitModels = Array.isArray(raw.models);
+    result = { profileDefaults, createNativeProvider, explicitModels };
   } catch (error) {
     if (errors.has(error)) throw error;
     // Native schema/header errors may contain supplied values; no cause or raw
