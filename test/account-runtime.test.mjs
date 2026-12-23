@@ -46,15 +46,20 @@ test("installed public Cordis Loader resolves native account runtime without app
   assert.equal(typeof runtime.createAdapter, "function");
   assert.equal(typeof runtime.resolveImageAccess, "function");
   assert.equal(typeof runtime.remoteProtocol.Remote, "function");
+  const [{ githubCopilotProvider }] = await Promise.all([
+    import(new URL("@earendil-works/pi-ai/dist/providers/github-copilot.js", root).href),
+  ]);
+  const sampleId = githubCopilotProvider().getModels()[0]?.id;
+  assert.ok(sampleId, "installed Copilot catalog must contain at least one model");
   const accountId = "copilot-auth/account-loader-proof";
   const adapter = await runtime.createAdapter({ accountId, routeId: "copilot-account-loader-proof",
     credentials: {
-      async readRecord(id) { assert.equal(id, accountId); return { kind: "grant", payload: { type: "oauth", refresh: "FAKE_REFRESH_NOT_REAL", access: "FAKE_ACCESS_NOT_REAL", expires: Date.now() + 3600000, availableModelIds: ["gpt-5.4"] } }; },
+      async readRecord(id) { assert.equal(id, accountId); return { kind: "grant", payload: { type: "oauth", refresh: "FAKE_REFRESH_NOT_REAL", access: "FAKE_ACCESS_NOT_REAL", expires: Date.now() + 3600000, availableModelIds: [sampleId] } }; },
       async modifyRecord() { assert.fail("metadata resolution must not refresh credentials"); },
     },
-    profile: { models: [{ id: "gpt-5.4", maxTokens: 1234, contextWindow: 55555 }] },
+    profile: { models: [{ id: sampleId, maxTokens: 1234, contextWindow: 55555 }] },
   });
-  const model = await adapter.resolveModel("copilot-account-loader-proof", "gpt-5.4");
+  const model = await adapter.resolveModel("copilot-account-loader-proof", sampleId);
   assert.equal(model.provider, "copilot-account-loader-proof");
   assert.equal(model.defaultMaxTokens, 1234);
   assert.equal(model.context.contextWindow, 55555);

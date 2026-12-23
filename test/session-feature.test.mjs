@@ -7,6 +7,7 @@ import { createDefaultModelPolicy, createDefaultModelPolicyMarker } from "../src
 import { accountRouteId, GLOBAL_COPILOT_ROUTE, isManagedCopilotRoute } from "../src/account-route-id.mjs";
 import { createSessionRequestState } from "../src/session-request-state.mjs";
 import { accountCredentialIdentity } from "../src/account-identity.mjs";
+import { loadSessionRuntime, installTestSessionServices, createTestSession, prepareForkSeed } from "./helpers/native-session.mjs";
 
 const A="copilot-auth/account-a",B="copilot-auth/account-b",MAIN="llm-pi-ai/github-copilot";
 const deferred=()=>{let resolve,reject;const promise=new Promise((done,fail)=>{resolve=done;reject=fail;});return{promise,resolve,reject};};
@@ -434,17 +435,19 @@ test("optional actual LLM core feature keeps managed/pinned replay under one own
   const previous=globalThis.fetch;globalThis.fetch=async()=>assert.fail("Network forbidden in actual-core feature test");t.after(()=>{globalThis.fetch=previous;});
   const load=(path)=>import(new URL(path,nativeModules).href);
   const [cordis,core,session,agent,projection,query,schema,protocol]=await Promise.all([
-    load("@deepseek-ai/cordis/lib/index.js"),load("@deepseek-ai/dsh-llm/lib/index.js"),load("@deepseek-ai/dsh-session/lib/index.js"),load("@deepseek-ai/dsh-agent/lib/index.js"),
+    load("@deepseek-ai/cordis/lib/index.js"),load("@deepseek-ai/dsh-llm/lib/index.js"),loadSessionRuntime(nativeModules),
+    load("@deepseek-ai/dsh-agent/lib/index.js"),
     load("@deepseek-ai/dsh-session-projection/lib/index.js"),load("@deepseek-ai/dsh-session-query/lib/index.js"),load("@deepseek-ai/schemastery/lib/index.mjs"),load("@deepseek-ai/dsh-typert-protocol/lib/index.js")]);
+  const SessionStore=session.SessionStore;
   const f=fixture(),root=new cordis.Context();t.after(()=>root.fiber.dispose());
   for(const[name,value]of f.services)if(name!=="llm")root.provide(name,value);
-  root.provide("remoteAccess",{allows:()=>true});new session.SessionStore(root);new agent.AgentRegistry(root);new projection.default(root);new query.SessionQueryEngine(root);
+  root.provide("remoteAccess",{allows:()=>true});installTestSessionServices(root,session);new agent.AgentRegistry(root);new projection.default(root);new query.SessionQueryEngine(root);
   const llm=new core.LlmRuntime(root);
   class Builtin extends core.LlmAdapter{providerInfo(provider){return{id:provider,name:"Synthetic builtin"};}async*stream(){assert.fail("must never dispatch unmanaged builtin during feature test");}}
   llm.registerAdapter(["github-copilot"],new Builtin());
   Object.assign(f.runtime,{Context:cordis.Context,LlmAdapter:core.LlmAdapter,LlmError:core.LlmError,symbols:cordis.symbols,Schema:schema.default,lastAssistantStreamChunk:core.lastAssistantStreamChunk,remoteProtocol:protocol});
   delete f.options.requestStateFactory; // ACTUAL normative projection manager, no fake fallback.
-  const s=root.sessions.create("native-feature-session",{meta:{createdAt:1000,delegationDepth:0}});
+  const s=createTestSession(root.sessions,session,"native-feature-session",{meta:{createdAt:1000,delegationDepth:0}});
   const read=()=>s.snapshotEvents().reduce(agent.modelSelectionProjectionDefinition.apply,agent.modelSelectionProjectionDefinition.init());
   const machine={id:s.id,session:s,ctx:root,status:"idle",model:new agent.AgentModel(read,s,{provider:"github-copilot",model:"gpt-5.4",reasoningEffort:"high"})};
   const detach=root.agents.enter(machine);t.after(()=>detach());await root.agents.announce(machine,"startup");
@@ -471,7 +474,7 @@ test("optional actual LLM core feature keeps managed/pinned replay under one own
   await invoke(GLOBAL_COPILOT_ROUTE,[message]);assert.equal(f.streamRequests.at(-1).accountId,B);assert.equal(f.streamRequests.at(-1).messages[0].source.replayState,undefined);
   assert.equal(feature.requestState.scopeForRequest instanceof Function,true);
   const [sub,fork]=await Promise.all([load("@deepseek-ai/dsh-subagent/lib/index.js"),load("@deepseek-ai/dsh-subagent-fork-in-process/lib/index.js")]);
-  const parentSession=root.sessions.create("native-global-fork-parent",{meta:{createdAt:1000,delegationDepth:0}});
+  const parentSession=createTestSession(root.sessions,session,"native-global-fork-parent",{meta:{createdAt:1000,delegationDepth:0}});
   const modelFor=(owner,options)=>new agent.AgentModel(()=>owner.snapshotEvents().reduce(agent.modelSelectionProjectionDefinition.apply,agent.modelSelectionProjectionDefinition.init()),owner,options);
   const parentOptions={provider:route,model:"gpt-5.4",reasoningEffort:"high"},parentModel=modelFor(parentSession,parentOptions);
   parentModel.select(parentOptions);parentSession.append("turn/start",{turn:1});parentSession.append("request/header",{header:{config:parentOptions},reason:"initial"});parentSession.append("turn/end",{turn:1,reason:{kind:"completed"}});
@@ -479,8 +482,8 @@ test("optional actual LLM core feature keeps managed/pinned replay under one own
   const parent={id:parentSession.id,session:parentSession,ctx:root,status:"running",model:parentModel,options:parentOptions};
   const detachParent=root.agents.enter(parent);t.after(()=>detachParent());await root.agents.announce(parent,"startup");
   let forkProvider;fork.apply({subagents:{registerProvider(value){forkProvider=value;}}},{providerName:"fork"});
-  const forkSeed=await forkProvider.prepareContinuable({parent}),childOptions=sub.resolveChildAgentOptions(parent,undefined,1);
-  const childSession=root.sessions.create("native-global-fork-child",{seed:forkSeed.seed,inheritedEventCount:forkSeed.seed.length,meta:{createdAt:1000,origin:"subagent",parentSession:parent.id,isSeeded:true,delegationDepth:1}});
+  const forkSeed=await prepareForkSeed(forkProvider,parent,session),childOptions=sub.resolveChildAgentOptions(parent,undefined,1);
+  const childSession=createTestSession(root.sessions,session,"native-global-fork-child",{seed:forkSeed.seed,inheritedEventCount:forkSeed.seed.length,meta:{createdAt:1000,origin:"subagent",parentSession:parent.id,isSeeded:true,delegationDepth:1}});
   childSession.append("subagent/descriptor",sub.snapshotSubagentDescriptor({mode:"continuable",provider:"fork",label:"synthetic",agentProvider:childOptions.provider,agentModel:childOptions.model,agentReasoningEffort:childOptions.reasoningEffort}));
   const childModel=modelFor(childSession,childOptions),child={id:childSession.id,session:childSession,ctx:root,status:"idle",model:childModel,options:childOptions};
   assert.equal(childModel.current().provider,route,"native fork seed would otherwise revive the old pinned account mode");

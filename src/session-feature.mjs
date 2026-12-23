@@ -147,8 +147,14 @@ export async function createSessionAccountFeature(ctx, { listSlots, collectAccou
     } catch { return false; }
   };
   const rootScope = (agent) => {
-    try { return nativeScope(agent) && agent.session.header.origin !== "subagent" && ctx.get("agents").isOwnedBy?.(agent.id, undefined) === true; }
-    catch { return false; }
+    try {
+      if (!nativeScope(agent) || agent.session.header.origin === "subagent") return false;
+      const agents = ctx.get("agents");
+      // DSH 0.2.2-rc.1–rc.3 exposed agents.isOwnedBy(id, owner); 0.2.2-rc.5+ and 0.3.x removed it
+      // and track delegation via session.header.origin / subagents.rootOf(agent).
+      if (typeof agents.isOwnedBy === "function") return agents.isOwnedBy(agent.id, undefined) === true;
+      return agent.session.header.parentSession === undefined;
+    } catch { return false; }
   };
   const migrateRoot = (agent, signal) => {
     signal?.throwIfAborted();

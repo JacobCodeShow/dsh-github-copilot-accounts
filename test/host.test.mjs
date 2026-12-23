@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import plugin from "../src/host.mjs";
+import plugin, { parseCatalogModelIds } from "../src/host.mjs";
 import { accountKey, apiBase } from "../src/shared.mjs";
 
 const MAIN = "llm-pi-ai/github-copilot";
@@ -1103,4 +1103,26 @@ test("GHE 登录与凭据 API 拒绝非 GitHub 域名", async (t) => {
   await call(handler(ctx, "/accounts"));
   await call(handler(ctx, "/refresh"), { method: "POST" });
   assert.equal(ctx.fetchCalls.length, 0, "异常凭据不得把 token 发往非 GitHub 主机");
+});
+
+test("parseCatalogModelIds normalizes pi-ai >=0.99 chat: keys while preserving bare keys and rejecting mismatched ids", () => {
+  const parsed = parseCatalogModelIds({
+    "openai-responses": {
+      "chat:gpt-6.2-sol": { id: "gpt-6.2-sol", api: "openai-responses" },
+      "gpt-5.3-codex": { id: "gpt-5.3-codex", api: "openai-responses" },
+    },
+    "openai-completions": {
+      "chat:gemini-4-neon": { id: "gemini-4-neon", api: "openai-completions" },
+    },
+    "typesafe-system-one": {
+      "classifier:microsoft-decision-1": { id: "microsoft-decision-1", api: "typesafe-system-one" },
+    },
+  });
+  assert.deepEqual(parsed, {
+    "gpt-6.2-sol": "openai-responses",
+    "gpt-5.3-codex": "openai-responses",
+    "gemini-4-neon": "openai-completions",
+  });
+  assert.equal(parseCatalogModelIds(null), null);
+  assert.equal(parseCatalogModelIds({}), null);
 });

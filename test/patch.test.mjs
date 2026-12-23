@@ -16,9 +16,13 @@ test("会话策略使用两个消费者隔离域，不替换原始全局服务�
   const insert = doc.flatMap((row) => row.insert ?? []);
   const policy = insert.find((row) => row.id === "copilot-default-model-policy");
   const controller = doc.find((row) => row.id === "session-controller");
+  const settingsController = doc.find((row) => row.id === "settings-controller");
   const expected = { agentDefaultModel: "copilot-session-default-model", llm: "copilot-session-llm" };
   assert.equal(controller.name, "@deepseek-ai/dsh-api-session-controller");
   assert.deepEqual(controller.isolate, expected);
+  assert.equal(settingsController.name, "@deepseek-ai/dsh-api-settings-controller");
+  assert.deepEqual(settingsController.isolate, expected);
+  assert.equal(settingsController.config, undefined);
   assert.deepEqual(policy.isolate, expected);
   assert.equal(policy.name, "dsh-github-copilot-accounts/default-model");
   assert.equal(controller.config, undefined);
@@ -47,8 +51,8 @@ test("策略子模块与完整 Host 模块会随 sideload 包分发，版本约�
   const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"));
   assert.equal(pkg.exports["./default-model"], "./src/default-model.mjs");
   assert.ok(pkg.files.includes("src/*.mjs"));
-  assert.equal(pkg.engines.dsh, "^0.2.2-rc.1");
-  assert.equal(pkg.peerDependencies["@deepseek-ai/cordis"], "~4.1.0");
+  assert.equal(pkg.engines.dsh, ">=0.2.2-rc.1");
+  assert.equal(pkg.peerDependencies["@deepseek-ai/cordis"], ">=4.1.0 <5.0.0");
   assert.equal(pkg.version, lock.version);
   assert.equal(pkg.version, lock.packages[""].version);
   assert.deepEqual(pkg.engines, lock.packages[""].engines);

@@ -8,6 +8,7 @@ import { createSessionRequestState } from "../src/session-request-state.mjs";
 import { createAccountAdapter } from "../src/account-adapter.mjs";
 import { accountRouteId, GLOBAL_COPILOT_ROUTE } from "../src/account-route-id.mjs";
 import { ACCOUNT_REQUEST_CONTEXT } from "../src/account-request-context.mjs";
+import { loadSessionRuntime, installTestSessionServices, createTestSession } from "./helpers/native-session.mjs";
 const modules=new URL("../../dsh-session-account-review/installed/dsh/node_modules/",import.meta.url);
 const url=(path)=>new URL(path,modules);
 const present=["@deepseek-ai/cordis/lib/index.js","@deepseek-ai/dsh-session/lib/index.js","@deepseek-ai/dsh-session-projection/lib/index.js","@deepseek-ai/schemastery/lib/index.mjs","@deepseek-ai/dsh-llm/lib/index.js","@deepseek-ai/dsh-llm-pi-ai/lib/index.js"].every((path)=>existsSync(url(path)));
@@ -16,15 +17,15 @@ const A="copilot-auth/account-a",B="copilot-auth/account-b",RA=accountRouteId(A)
 const uuidFactory=()=>{let index=0;return()=>`10000000-0000-4000-8000-${(++index).toString(16).padStart(12,"0")}`;};
 let imported;
 async function core(){return imported??=Promise.all([
-  import(url("@deepseek-ai/cordis/lib/index.js").href),import(url("@deepseek-ai/dsh-session/lib/index.js").href),
+  import(url("@deepseek-ai/cordis/lib/index.js").href),loadSessionRuntime(modules),
   import(url("@deepseek-ai/dsh-session-projection/lib/index.js").href),import(url("@deepseek-ai/schemastery/lib/index.mjs").href),
   import(url("@deepseek-ai/dsh-llm/lib/index.js").href),import(url("@deepseek-ai/dsh-llm-pi-ai/lib/index.js").href),
   import(url("@earendil-works/pi-ai/dist/providers/github-copilot.js").href),
 ]).then(([cordis,session,projection,schema,llm,pi,provider])=>({...cordis,...session,...llm,...pi,...provider,Projection:projection.default,Schema:schema.default}));}
 async function fixture(t,{hostNonce="host-A",seed,id="native-s"}={}){
   const previous=globalThis.fetch;globalThis.fetch=async()=>assert.fail("Network forbidden in native scope tests");t.after(()=>{globalThis.fetch=previous;});
-  const c=await core(),ctx=new c.Context();new c.SessionStore(ctx);new c.Projection(ctx);t.after(()=>ctx.fiber.dispose());
-  const session=ctx.sessions.create(id,{...(seed===undefined?{}:{seed,inheritedEventCount:id==="fork-child"?seed.length:0}),meta:{createdAt:1000,delegationDepth:0,isSeeded:id==="fork-child"}});
+  const c=await core(),ctx=new c.Context();installTestSessionServices(ctx,c);new c.Projection(ctx);t.after(()=>ctx.fiber.dispose());
+  const session=createTestSession(ctx.sessions,c,id,{...(seed===undefined?{}:{seed,inheritedEventCount:id==="fork-child"?seed.length:0}),meta:{createdAt:1000,delegationDepth:0,isSeeded:id==="fork-child"}});
   const manager=await createSessionRequestState({sessionProjections:ctx.sessionProjections,Schema:c.Schema,resolveSession:(sid)=>ctx.sessions.get(sid),hostNonce,uuid:uuidFactory(),lastAssistantStreamChunk:c.lastAssistantStreamChunk});
   t.after(()=>manager.dispose());
   return{c,ctx,session,manager};

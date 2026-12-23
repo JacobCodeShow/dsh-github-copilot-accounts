@@ -54,11 +54,23 @@ export function createSubagentAccountPolicy({ context, isAccountRoute, ownsRoute
   let expected;
   try { expected = Object.fromEntries(SERVICES.map((name) => [name, original(context.get(name))])); }
   catch { throw fail("Native child account service scope is unavailable", "ACCOUNT_RUNTIME_UNAVAILABLE"); }
-  if (typeof expected.agents?.get !== "function" || typeof expected.agents?.isOwnedBy !== "function"
+  if (typeof expected.agents?.get !== "function"
     || typeof expected.sessions?.get !== "function" || typeof expected.llm?.resolveCallConfig !== "function"
     || typeof expected.sessionQuery?.observeSession !== "function") {
     throw fail("Native child account service scope is unavailable", "ACCOUNT_RUNTIME_UNAVAILABLE");
   }
+  const hasIsOwnedBy = typeof expected.agents.isOwnedBy === "function";
+  const isRootAgent = (agent) => hasIsOwnedBy
+    ? expected.agents.isOwnedBy(agent.id, undefined) === true
+    : agent.session?.header?.origin !== "subagent";
+  const isChildOfParent = (agent, parent) => {
+    if (hasIsOwnedBy) return expected.agents.isOwnedBy(agent.id, parent) === true;
+    const creation = agent.session?.header;
+    return creation?.origin === "subagent"
+      && typeof creation.parentSession === "string"
+      && creation.parentSession === parent.id
+      && expected.sessions.get(parent.id) === parent.session;
+  };
   const sameScope = (agent) => {
     try { return typeof agent.ctx?.get === "function" && SERVICES.every((name) =>
       original(context.get(name)) === expected[name] && original(agent.ctx.get(name)) === expected[name]); }
@@ -91,15 +103,16 @@ export function createSubagentAccountPolicy({ context, isAccountRoute, ownsRoute
     catch { throw fail("Invalid captured child account route", "ACCOUNT_CHILD_BINDING_INVALID"); }
     if (matched !== true) return false;
     live(agent, signal);
-    // Runtime ownership, not a forged/durable parentSession string, proves this
-    // is a native child rather than a top-level prefix fork or resumed root.
-    if (expected.agents.isOwnedBy(agent.id, undefined)) return false;
+    // Runtime ownership (when exposed by DSH 0.2.2-rc.1–rc.3) or verified live
+    // parent session lineage (DSH 0.2.2-rc.5+ / 0.3.x) proves this is a native
+    // child rather than a top-level prefix fork or resumed root.
+    if (isRootAgent(agent)) return false;
     const parent = typeof creation.parentSession === "string" ? expected.agents.get(creation.parentSession) : undefined;
-    if (!parent || !expected.agents.isOwnedBy(agent.id, parent)) {
+    if (!parent || !isChildOfParent(agent, parent)) {
       throw fail("Captured native child parent is unavailable", "ACCOUNT_UNAVAILABLE");
     }
     const parentLive = () => {
-      if (expected.agents.get(parent.id) !== parent || !expected.agents.isOwnedBy(agent.id, parent)) {
+      if (expected.agents.get(parent.id) !== parent || !isChildOfParent(agent, parent)) {
         throw fail("Captured native child parent is no longer available", "ACCOUNT_UNAVAILABLE");
       }
     };
@@ -136,9 +149,17 @@ export function createSubagentAccountPolicy({ context, isAccountRoute, ownsRoute
       if (!Number.isSafeInteger(descriptor.seq)) throw fail("Invalid native child descriptor boundary", "ACCOUNT_CHILD_BINDING_INVALID");
       const data = descriptor.data;
       if (!object(data) || data.provider !== forkProviderName) return false;
-      if (data.version !== 3 || data.mode !== "continuable" || typeof selection.model !== "string" || selection.model === ""
-        || data.agentProvider !== selection.provider || data.agentModel !== selection.model
-        || data.agentReasoningEffort !== selection.reasoningEffort) {
+      if (data.version !== 3 || data.mode !== "continuable" || typeof selection.model !== "string" || selection.model === "") {
+        throw fail("Native fork descriptor does not match captured account options", "ACCOUNT_CHILD_BINDING_INVALID");
+      }
+      // DSH 0.2.x stored agentProvider/agentModel/agentReasoningEffort on v3
+      // subagent/descriptor; DSH 0.3.x keeps only identity fields on the
+      // descriptor and stores model choices in model/selection events. When
+      // route fields are present, require exact match; when all three are
+      // omitted (0.3.x identity-only descriptor), trust the captured options.
+      const hasLegacyRoute = data.agentProvider !== undefined || data.agentModel !== undefined || data.agentReasoningEffort !== undefined;
+      if (hasLegacyRoute && (data.agentProvider !== selection.provider || data.agentModel !== selection.model
+        || data.agentReasoningEffort !== selection.reasoningEffort)) {
         throw fail("Native fork descriptor does not match captured account options", "ACCOUNT_CHILD_BINDING_INVALID");
       }
       // Correct inherited fallback state only. A released child-owned choice or

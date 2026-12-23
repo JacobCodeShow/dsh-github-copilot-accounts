@@ -11,6 +11,7 @@ import { installSessionCompaction } from "../src/session-compaction.mjs";
 import { createSessionAccountFeature } from "../src/session-feature.mjs";
 import { createProfiledAccountAdapter } from "../src/account-profiled-adapter.mjs";
 import { accountRouteId, GLOBAL_COPILOT_ROUTE } from "../src/account-route-id.mjs";
+import { loadSessionRuntime, installTestSessionServices } from "./helpers/native-session.mjs";
 
 const base = new URL("../../dsh-session-account-review/installed/dsh/node_modules/", import.meta.url);
 const path = (value) => new URL(value, base);
@@ -18,7 +19,7 @@ const present = ["@deepseek-ai/cordis/lib/index.js", "@deepseek-ai/cordis-plugin
 const load = (value) => import(path(value).href);
 const A = "copilot-auth/account-compose-a", B = "copilot-auth/account-compose-b", MAIN = "llm-pi-ai/github-copilot";
 const HOST = "dsh-github-copilot-accounts", DEFAULT = HOST + "/default-model", COMPACTION = HOST + "/session-compaction";
-const NATIVE_DEFAULT = "@deepseek-ai/dsh-agent-default-model", NATIVE_CONTROLLER = "@deepseek-ai/dsh-api-session-controller", NATIVE_COMPACTION = "@deepseek-ai/dsh-compaction-basic", NATIVE_PI = "@deepseek-ai/dsh-llm-pi-ai";
+const NATIVE_DEFAULT = "@deepseek-ai/dsh-agent-default-model", NATIVE_CONTROLLER = "@deepseek-ai/dsh-api-session-controller", NATIVE_SETTINGS_CONTROLLER = "@deepseek-ai/dsh-api-settings-controller", NATIVE_COMPACTION = "@deepseek-ai/dsh-compaction-basic", NATIVE_PI = "@deepseek-ai/dsh-llm-pi-ai";
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const original = (value, symbol) => value?.[symbol] ?? value;
 const grant = (letter) => ({ kind: "grant", payload: { type: "oauth", refresh: "FAKE_COMPOSE_" + letter + "_REFRESH", access: "FAKE_COMPOSE_" + letter + "_ACCESS", expires: Date.now() + 3600000,
@@ -30,7 +31,8 @@ for (const disabled of [false, true]) for (const order of ["native-first", "role
   const [cordis, loaderModule, include, nativeDefault, basic, core, session, agent, projection, query, schema, protocol] = await Promise.all([
     load("@deepseek-ai/cordis/lib/index.js"), load("@deepseek-ai/cordis-plugin-loader/lib/index.js"), load("@deepseek-ai/cordis-plugin-include/lib/index.js"),
     load("@deepseek-ai/dsh-agent-default-model/lib/index.js"), load("@deepseek-ai/dsh-compaction-basic/lib/index.js"), load("@deepseek-ai/dsh-llm/lib/index.js"),
-    load("@deepseek-ai/dsh-session/lib/index.js"), load("@deepseek-ai/dsh-agent/lib/index.js"), load("@deepseek-ai/dsh-session-projection/lib/index.js"),
+    loadSessionRuntime(base),
+    load("@deepseek-ai/dsh-agent/lib/index.js"), load("@deepseek-ai/dsh-session-projection/lib/index.js"),
     load("@deepseek-ai/dsh-session-query/lib/index.js"), load("@deepseek-ai/schemastery/lib/index.mjs"), load("@deepseek-ai/dsh-typert-protocol/lib/index.js"),
   ]);
   const { Context, Service } = cordis, NativeDefault = nativeDefault.default, NativeBasic = basic.BasicCompactionEngine ?? basic.default;
@@ -42,7 +44,7 @@ for (const disabled of [false, true]) for (const order of ["native-first", "role
   root.provide("credentials", { async listRecords() { return [...records].map(([key, value]) => ({ key, ...structuredClone(value) })); },
     async readRecord(id) { return structuredClone(records.get(id)); }, async modifyRecord() { assert.fail("composition metadata must not refresh/write credentials"); } });
   root.provide("configEditor", { async edit(entry, change) { writes.push(entry.options.id); await entry.update({ config: change(structuredClone(entry.options.config)) }); } });
-  new session.SessionStore(root); new agent.AgentRegistry(root); new projection.default(root); new query.SessionQueryEngine(root);
+  installTestSessionServices(root, session); new agent.AgentRegistry(root); new projection.default(root); new query.SessionQueryEngine(root);
   const llm = new core.LlmRuntime(root);
   class Builtin extends core.LlmAdapter {
     providerInfo(provider) { return { id: provider, name: "Synthetic native Copilot" }; }
@@ -84,6 +86,7 @@ for (const disabled of [false, true]) for (const order of ["native-first", "role
     import(name, outer) {
       if (name === NATIVE_DEFAULT) return Promise.resolve({ default: NativeDefault });
       if (name === NATIVE_CONTROLLER) return Promise.resolve({ default: Controller });
+      if (name === NATIVE_SETTINGS_CONTROLLER) return Promise.resolve({ inject: ["llm", "agentDefaultModel"], apply(ctx) { state.settingsModelCtx = ctx; } });
       if (name === NATIVE_COMPACTION) return Promise.resolve({ default: NativeBasic });
       if (name === NATIVE_PI) return Promise.resolve({ apply() {} }); // Wire boundary only, not a second LLM.
       if (name === DEFAULT) return Promise.resolve({ apply(ctx) { state.defaultFiber = installDefaultModelPolicy(ctx, Context); } });
@@ -115,10 +118,13 @@ for (const disabled of [false, true]) for (const order of ["native-first", "role
   const originalEntries = [
     { id: "agent-default-model", name: NATIVE_DEFAULT, config: { provider: "github-copilot", model: "gpt-5.4" } },
     { id: "compaction-basic", name: NATIVE_COMPACTION, disabled, config: { auto: true, modelPolicies: [{ provider: "github-copilot", model: "gpt-5.4", headroomTokens: 1234, maxTokens: 456 }] } },
-    { id: "session-controller", name: NATIVE_CONTROLLER }, { id: "llm-pi-ai", name: NATIVE_PI },
+    { id: "session-controller", name: NATIVE_CONTROLLER },
+    { id: "settings-controller", name: NATIVE_SETTINGS_CONTROLLER },
+    { id: "llm-pi-ai", name: NATIVE_PI },
   ];
   const patch = parseYaml(await readFile(new URL("../cordis.patch.yml", import.meta.url), "utf8")), warnings = [];
-  const composed = include.applyEntryPatches(originalEntries, patch, (...args) => warnings.push(args));
+  const patchResult = include.applyEntryPatches(originalEntries, patch, (...args) => warnings.push(args));
+  const composed = Array.isArray(patchResult) ? patchResult : patchResult.data;
   assert.deepEqual(warnings, []);
   const roles = composed.filter((entry) => [HOST, DEFAULT, COMPACTION].includes(entry.name)), nativeEntries = composed.filter((entry) => ![HOST, DEFAULT, COMPACTION].includes(entry.name));
   const entries = order === "native-first" ? [...nativeEntries, ...roles] : [...roles, ...nativeEntries];
@@ -151,6 +157,9 @@ for (const disabled of [false, true]) for (const order of ["native-first", "role
   assert.equal(controller.selectedDefault().provider, GLOBAL_COPILOT_ROUTE);
   assert.equal(root.get("llm").listProviders().some((value) => value.id === "github-copilot"), true);
   assert.equal(controller.providers().some((value) => value.id === "github-copilot"), false);
+  assert.equal(state.settingsModelCtx?.agentDefaultModel.currentSelection().provider, GLOBAL_COPILOT_ROUTE);
+  assert.equal(state.settingsModelCtx?.llm.listProviders().some((value) => value.id === "github-copilot"), false);
+  assert.equal(state.settingsModelCtx?.llm.listProviders().some((value) => value.id === GLOBAL_COPILOT_ROUTE), true);
   assert.equal((await controller.models(GLOBAL_COPILOT_ROUTE))[0].provider, GLOBAL_COPILOT_ROUTE);
   assert.equal((await controller.models(accountRouteId(A)))[0].provider, accountRouteId(A));
   assert.deepEqual(writes, []); assert.equal(root.get("copilotAccounts") !== undefined, true);
