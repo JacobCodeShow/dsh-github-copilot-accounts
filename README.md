@@ -167,12 +167,12 @@ npm pack --dry-run
 
 维护者在真实 `.tgz` 安装验收后，可另行批准将 GitHub 预发布转为正式 Release；只有 npm 已成功发布且获得另行批准时才提升 npm `latest`。两者互相独立，工作流不自动提升。旧版不识别新增 Session 账号路由，切换 dist-tag 不等于已安装实例或会话数据自动回退。
 
-本候选版说明见 [Release notes](docs/releases/0.3.8-dsh-0.2.2-rc.3.md)。原 `0.3.6` 候选在 npm 12 打包校验阶段失败，`0.3.7` 在 npm 发布授权阶段失败；本版将 GitHub 安装包从 npm 发布授权中独立出来。CI 与发布固定使用 npm `12.2.2` 并校验真实 tarball；旧 tag 不会移动，新的候选需使用新版本和新 tag。
+上一个候选版说明见 [Release notes](docs/releases/0.3.8-dsh-0.2.2-rc.3.md)。原 `0.3.6` 候选在 npm 12 打包校验阶段失败，`0.3.7` 在 npm 发布授权阶段失败；`0.3.8` 将 GitHub 安装包从 npm 发布授权中独立出来。CI 与发布固定使用 npm `12.2.2` 并校验真实 tarball；旧 tag 不会移动，新的候选需使用新版本和新 tag。
 
 原发布流程和回退策略见 [发布方案](docs/plans/2026-11-17-release-implementation-plan.md)；其中 `0.3.6` 是历史候选，当前发版不得直接复用其 tag 命令。
 
 ## 版本号规则
 
-版本采用 `<插件核心版本>-dsh-<最近一次验证所基于的 DSH 版本>`，例如 `0.3.8-dsh-0.2.2-rc.3`。`-dsh-` 后缀只表示验证基准，不代表最低支持版本；实际安装兼容范围由 `package.json` 的 `engines.dsh` 声明。当前候选尚未对外发布，tag 应使用 `v0.3.8-dsh-0.2.2-rc.3`；名称含预发布后缀，npm 默认安装渠道由 `next` / `latest` 决定，与 GitHub Release 状态独立。
+版本采用 `<插件核心版本>-dsh-<最近一次验证所基于的 DSH 版本>`，例如 `0.3.9-dsh-0.3.0-rc.5`。`-dsh-` 后缀只表示验证基准，不代表最低支持版本；实际安装兼容范围由 `package.json` 的 `engines.dsh` 声明。tag 应为包版本加 `v` 前缀，例如 `v0.3.9-dsh-0.3.0-rc.5`。名称含预发布后缀，npm 默认安装渠道由 `next` / `latest` 决定，与 GitHub Release 状态独立。
 
 MIT
