@@ -23,7 +23,7 @@ const modelKey = (slot) => {
       .map((m) => [m.id, m.api, m.contextWindow, m.maxTokens, m.name, m.input, m.reasoningEfforts ?? null])
       .sort((a, b) => a[0].localeCompare(b[0]))
     : [];
-  return JSON.stringify({ ids, live });
+  return JSON.stringify({ ids, live, picker: slot.payload.account?.modelPickerMeta });
 };
 const detachProfile = (profile) => {
   try { return structuredClone(profile); }

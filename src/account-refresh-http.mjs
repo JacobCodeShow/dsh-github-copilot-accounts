@@ -1,5 +1,6 @@
 import { normalizeDomain } from "./shared.mjs";
 import { projectLiveModelMetadata } from "./live-model-synthesis.mjs";
+import { projectModelPickerMeta } from "./model-sort.mjs";
 
 export class AccountRefreshHttpError extends Error {
   constructor(message, status) { super(message); this.name = "AccountRefreshHttpError"; this.code = "ACCOUNT_REFRESH_HTTP"; if (status !== undefined) this.status = status; }
@@ -23,14 +24,17 @@ export function parseAccountModels(raw, individual = false) {
   const seen = new Set();
   const availableModelIds = [];
   const availableModels = [];
+  const picker = new Map();
   for (const item of available) {
     if (seen.has(item.id)) continue;
     seen.add(item.id);
     availableModelIds.push(item.id);
+    const meta = projectModelPickerMeta(item);
+    if (meta) picker.set(item.id, meta);
     const projected = projectLiveModelMetadata(item);
     if (projected !== undefined) availableModels.push(projected);
   }
-  return { availableModelIds, availableModels };
+  return { availableModelIds, availableModels, modelPickerMeta: Object.fromEntries(picker) };
 }
 
 export function parseAccountModelIds(raw, individual = false) {
@@ -88,10 +92,11 @@ export function createAccountRefreshHttp({ fetchImpl = (...args) => fetch(...arg
       enterpriseUrl: domain === "github.com" ? undefined : domain }); }
     catch { throw new AccountRefreshHttpError("Copilot account endpoint resolution failed"); }
     const endpoint = modelEndpoint(auth?.baseUrl, domain);
-    const { availableModelIds, availableModels } = parseAccountModels(await request(endpoint.url, { headers: modelHeaders }), endpoint.individual);
+    const { availableModelIds, availableModels, modelPickerMeta } = parseAccountModels(await request(endpoint.url, { headers: modelHeaders }), endpoint.individual);
     // Updating expiry alone would otherwise starve the native OAuth refresh that
     // updates availableModelIds. Persist both atomically under the same slot lock.
     return { access: data.token, expires, availableModelIds,
+      ...(Object.keys(modelPickerMeta).length ? { modelPickerMeta } : {}),
       ...(availableModels.length === 0 ? {} : { availableModels }),
       ...(data.refresh_in === undefined ? {} : { refreshIn: data.refresh_in }) };
   };

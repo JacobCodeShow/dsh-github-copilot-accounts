@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { build } from "esbuild";
-import * as recovery from "../src/avatar-recovery.mjs";
-import * as usageSummary from "../src/usage-summary.mjs";
+import { fileURLToPath } from "node:url";
 
 // Exercise the real plugin entry and badge renderer with synthetic services.
 async function subject(initialState = [], globals = {}) {
   const source = await readFile(new URL("../src/client.jsx", import.meta.url), "utf8");
-  const built = await build({ stdin: { contents: source + "\nexport { CopilotBadge as testBadge, openCopilotSettings };", loader: "jsx" },
+  const built = await build({ stdin: { contents: source + "\nexport { CopilotBadge as testBadge, openCopilotSettings };", loader: "jsx", resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) },
+    bundle: true, external: ['react', 'react-dom', 'react/jsx-runtime'],
     format: "cjs", platform: "browser", jsx: "automatic", write: false, logLevel: "silent" });
   const element = (type, props) => ({ type, props });
   const exports = {};
@@ -20,8 +20,6 @@ async function subject(initialState = [], globals = {}) {
     };
     if (name === "react-dom") return { createPortal: (node) => node };
     if (name === "react/jsx-runtime") return { jsx: element, jsxs: element, Fragment: "fragment" };
-    if (name === "./avatar-recovery.mjs") return recovery;
-    if (name === "./usage-summary.mjs") return usageSummary;
     throw new Error("Unexpected client dependency");
   } };
   vm.runInNewContext(built.outputFiles[0].text, context, { timeout: 5000 });

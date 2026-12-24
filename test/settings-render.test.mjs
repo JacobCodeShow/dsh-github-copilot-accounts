@@ -42,6 +42,7 @@ for (const locale of ["en", "zh"]) test(`${locale}: compact settings share one s
   const tree = render(s.CopilotSection({ t })), all = nodes(tree);
   const by = key => all.filter(node => Object.hasOwn(node.props, key));
   assert.equal(by("data-usage-month").length, 1);
+  assert.equal(all.filter(node => node.type === 'button' && text(node) === t('editPicker')).length, 2);
   assert.equal(by("data-usage-legend").length, 1);
   assert.equal(by("data-combined-usage").length, 1);
   assert.ok(text(by("data-combined-usage")[0]).includes("100%")); assert.ok(text(by("data-combined-usage")[0]).includes("200%"));

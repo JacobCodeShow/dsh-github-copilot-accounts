@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { build } from "esbuild";
-import * as avatarRecovery from "../src/avatar-recovery.mjs";
-import * as usageSummary from "../src/usage-summary.mjs";
+import { fileURLToPath } from "node:url";
 
 // Compile the actual existing UI; injected hooks expose its render tree without
 // starting a browser, polling accounts, or sending network requests.
 const source = await readFile(new URL("../src/client.jsx", import.meta.url), "utf8");
-const compiled = await build({ stdin: { contents: source + "\nexport { usedQuota, quotaText, UsageBlock, CopilotBadge, DICTS };", loader: "jsx" },
+const compiled = await build({ stdin: { contents: source + "\nexport { usedQuota, quotaText, UsageBlock, CopilotBadge, DICTS };", loader: "jsx", resolveDir: fileURLToPath(new URL('../src/', import.meta.url)) },
+  bundle: true, external: ['react', 'react-dom', 'react/jsx-runtime'],
   format: "cjs", platform: "browser", jsx: "automatic", write: false, logLevel: "silent" });
 function subject(whoami = {}, open = true) {
   const states = [whoami, [], open, null], exports = {}, element = (type, props) => ({ type, props });
@@ -20,8 +20,6 @@ function subject(whoami = {}, open = true) {
         useRef: () => ({ current: { getBoundingClientRect: () => ({ left: 10, top: 500 }) } }) };
       if (name === "react-dom") return { createPortal: (node) => node };
       if (name === "react/jsx-runtime") return { jsx: element, jsxs: element, Fragment: "fragment" };
-      if (name === "./avatar-recovery.mjs") return avatarRecovery;
-      if (name === "./usage-summary.mjs") return usageSummary;
       throw new Error("Unexpected UI dependency");
     } };
   vm.runInNewContext(compiled.outputFiles[0].text, context, { timeout: 5000 });
