@@ -143,6 +143,34 @@ export function synthesizeCopilotModel(descriptor, nativeCatalog) {
 }
 
 /**
+ * Apply live account `contextWindow` values to already-known catalog models
+ * whose `contextWindow` was not explicitly overridden by user settings.
+ * Protocol, name, headers, maxTokens, reasoning, and all other SDK/compiled
+ * fields stay untouched. Missing or invalid live descriptors leave the entry
+ * unchanged.
+ */
+export function applyLiveContextWindows(models, descriptors, pinnedIds) {
+  if (!Array.isArray(models) || models.length === 0) return Array.isArray(models) ? models : [];
+  if (!Array.isArray(descriptors) || descriptors.length === 0) return models;
+  const liveContextById = new Map();
+  for (const descriptor of descriptors) {
+    if (!isValidLiveModelDescriptor(descriptor)) continue;
+    if (!liveContextById.has(descriptor.id)) liveContextById.set(descriptor.id, descriptor.contextWindow);
+  }
+  if (liveContextById.size === 0) return models;
+  let changed = false;
+  const updated = models.map((model) => {
+    if (!isObject(model) || typeof model.id !== "string") return model;
+    if (pinnedIds?.has(model.id)) return model;
+    const liveContextWindow = liveContextById.get(model.id);
+    if (liveContextWindow === undefined || liveContextWindow === model.contextWindow) return model;
+    changed = true;
+    return { ...model, contextWindow: liveContextWindow };
+  });
+  return changed ? updated : models;
+}
+
+/**
  * Merge native SDK catalog with synthesized account-scoped live models.
  * Native SDK entries ALWAYS win for any id already present in `nativeCatalog`.
  * Only models also present in `allowedIds` (when provided) are synthesized.

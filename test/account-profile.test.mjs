@@ -65,6 +65,13 @@ test("private profile compilation provides only capture LLM, disposes root, deta
   assert.equal(compiled.profileDefaults.streamIdleTimeoutMs, 1111);
   assert.equal(compiled.profileDefaults.configuredMaxTokens.get("fake-model"), 123);
   assert.deepEqual(compiled.profileDefaults.headers, { "X-Profile": "safe" });
+  assert.deepEqual(compiled.explicitContextWindowIds, []);
+
+  const withExplicit = await f.run({
+    models: [{ id: "fake-model", contextWindow: 256000 }, { id: "other-model" }],
+    modelOverrides: { "override-model": { contextWindow: 512000 }, "name-only": { name: "Renamed" } },
+  });
+  assert.deepEqual(withExplicit.explicitContextWindowIds.sort(), ["fake-model", "override-model"]);
 });
 
 test("low maxRequestImageBytes caps default requestImageBudgetCount on 0.3.x without overriding explicit user values", async () => {
