@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createAvatarRecovery } from "./avatar-recovery.mjs";
+import { PickerEditor, pickerCopy } from "./picker-editor.jsx";
 import { utcMonthProgress, combinedAccountUsage, validUsedPercent } from "./usage-summary.mjs";
 
 export const name = "copilot-auth-ui";
@@ -15,6 +16,7 @@ export const inject = ["slots", "locale"];
 
 const DICTS = {
   en: {
+    ...pickerCopy.en,
     nav: "Copilot Accounts",
     title: "Accounts",
     intro: "Projects use the default account for GitHub Copilot unless changed here.",
@@ -88,6 +90,7 @@ const DICTS = {
     quotaUnknown: "Usage unavailable",
   },
   zh: {
+    ...pickerCopy.zh,
     nav: "Copilot 账号",
     title: "账号",
     intro: "对话默认使用标记为默认的 GitHub Copilot 账号，可在此切换。",
@@ -444,6 +447,7 @@ function AccountCard({ t, account, month, busy, menuOpen, onToggleMenu, onActiva
         </div>
       </div>
       <UsageBlock t={t} month={month} plan={account.plan} usage={account.usage} usageError={account.usageError} />
+      <PickerEditor accountId={account.id} t={t} busy={busy} />
     </div>
   );
 }

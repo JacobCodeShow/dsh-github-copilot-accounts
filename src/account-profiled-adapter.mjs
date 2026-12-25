@@ -153,6 +153,12 @@ export async function createProfiledAccountAdapter({ LlmAdapter, createDelegate,
       return typeof delegate.imageRequestTarget === "function" ? delegate.imageRequestTarget(provider, model, image)
         : { width: image.width, height: image.height, maxBytes: image.bytes };
     }
+    async pickerPreview(provider) {
+      const delegate = capture(provider, true);
+      const preview = await waitFor(delegate.pickerPreview(provider), lifecycle.signal);
+      if (capture(provider, true) !== delegate) throw profileError();
+      return preview;
+    }
     async listModels(provider) {
       const delegate = capture(provider, true); // MUST precede any await.
       const models = await waitFor(delegate.listModels(provider), lifecycle.signal);

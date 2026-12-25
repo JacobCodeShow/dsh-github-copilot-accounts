@@ -125,7 +125,7 @@ test("插件身份与路由注册", (t) => {
   assert.ok(ctx.routes.every((r) => r.kind === "exact"), "所有路由必须都是 exact");
   assert.deepEqual(ctx.routes.map((r) => r.path).sort(),
     ["/copilot-auth/accounts", "/copilot-auth/activate", "/copilot-auth/cancel", "/copilot-auth/debug",
-      "/copilot-auth/logout", "/copilot-auth/open", "/copilot-auth/profile", "/copilot-auth/refresh", "/copilot-auth/start",
+      "/copilot-auth/logout", "/copilot-auth/open", "/copilot-auth/picker", "/copilot-auth/profile", "/copilot-auth/refresh", "/copilot-auth/start",
       "/copilot-auth/state", "/copilot-auth/whoami"]);
 });
 

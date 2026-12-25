@@ -6,6 +6,7 @@ import { accountCredentialIdentity } from "./account-identity.mjs";
 import { ACCOUNT_REQUEST_CONTEXT } from "./account-request-context.mjs";
 import { GLOBAL_COPILOT_ROUTE, isAccountRoute, accountRouteId } from "./account-route-id.mjs";
 import { applyLiveContextWindows, mergeLiveSynthesizedModels } from "./live-model-synthesis.mjs";
+import { pickerRows, sortCopilotModels, MODEL_SORT_MODES } from "./model-sort.mjs";
 
 export const NATIVE_COPILOT_PROVIDER = "github-copilot";
 const AFFINITY_HEADERS = ["session_id", "x-session-id", "x-session-affinity", "x-client-request-id"];
@@ -200,7 +201,7 @@ const DEFAULT_PROFILE = Object.freeze({
 export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProvider,
   credentials, accountId, routeId, displayName = routeId, profileDefaults = {},
   isEnabled = () => true, modelIds, explicitModels = false, explicitContextWindowIds,
-  resolveAttachments, resolveImageAccess,
+  pickerLayout = () => ({}), resolveAttachments, resolveImageAccess,
   prepareHeaders, onReplayDegrade, beforeDispatch, requestScope, LlmError = AccountAdapterError } = {}) {
   const fail = (message, code) => new LlmError(message, code);
   if (typeof LlmAdapter !== "function" || typeof PiAiAdapter !== "function" || typeof createNativeProvider !== "function") {
@@ -323,8 +324,9 @@ export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProv
     if (provider !== routeId) throw fail("Account adapter does not own this route", "NO_ADAPTER");
     if (disposed) throw fail("Copilot account route is disabled", "ACCOUNT_UNAVAILABLE");
   };
-  const available = async (signal) => {
+  const available = async (signal, picker) => {
     const grant = await credentialStore.read(NATIVE_COPILOT_PROVIDER, { signal });
+    if (picker) picker.meta = grant.account?.modelPickerMeta;
     abort(signal);
     let allowed;
     if (grant.availableModelIds !== undefined) {
@@ -376,11 +378,23 @@ export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProv
       own(provider);
       return inner.imageRequestTarget(NATIVE_COPILOT_PROVIDER, model, image);
     }
+    async pickerPreview(provider) {
+      own(provider);
+      const picker = {};
+      const rows = (await available(lifecycle.signal, picker)).map(({ id, name }) => ({ id, name }));
+      own(provider);
+      const presets = Object.fromEntries(MODEL_SORT_MODES.map(mode => [mode,
+        sortCopilotModels(rows, { mode, metadataById: picker.meta }).map(row => row.id)]));
+      return { rows, presets };
+    }
     async listModels(provider) {
       own(provider);
-      installModels(await available(lifecycle.signal));
+      const picker = {};
+      installModels(await available(lifecycle.signal, picker));
       own(provider);
-      return (await waitFor(inner.listModels(NATIVE_COPILOT_PROVIDER), lifecycle.signal)).map(aliasModel);
+      const rows = await waitFor(inner.listModels(NATIVE_COPILOT_PROVIDER), lifecycle.signal);
+      own(provider);
+      return pickerRows(rows, pickerLayout(routeId), picker.meta).map(aliasModel);
     }
     async resolveModel(provider, model, signal) {
       signal = signalFor(signal);

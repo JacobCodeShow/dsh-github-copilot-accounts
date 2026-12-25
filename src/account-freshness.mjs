@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { normalizeDomain } from "./shared.mjs";
 import { isValidLiveModelDescriptor } from "./live-model-synthesis.mjs";
+import { isValidModelPickerMetaMap } from "./model-sort.mjs";
 
 const SLOT = /^copilot-auth\/account-[a-z0-9-]+$/;
 const MIN_SECONDS = 5 * 60, MAX_SECONDS = 60 * 60, DEFAULT_SECONDS = 25 * 60;
@@ -162,6 +163,8 @@ export function createAccountFreshness({ credentials, refreshAccess, now = Date.
       const nextRefreshAt = completedAt + seconds * 1000;
       delete latestAccount.accessRefreshFailureFor;
       delete latestAccount.accessRefreshRetryAfter;
+      if (result.availableModelIds !== undefined) delete latestAccount.modelPickerMeta;
+      if (isValidModelPickerMetaMap(result.modelPickerMeta)) latestAccount.modelPickerMeta = copy(result.modelPickerMeta);
       next.account = { ...latestAccount, accessRefreshAfter: nextRefreshAt, accessRefreshFor: fingerprint(next),
         ...(result.availableModels === undefined ? {} : { liveModels: copy(result.availableModels) }) };
       outcome = { refreshed: true, nextRefreshAt };

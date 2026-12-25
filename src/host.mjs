@@ -17,6 +17,7 @@ import {
   ACCOUNT_SCOPE, CREDENTIAL_KEY, ROUTE_PREFIX, accountKey, apiBase, emptyState, normalizeDomain, routes,
 } from "./shared.mjs";
 import { isUsableAccountRecord } from "./account-adapter.mjs";
+import { pickerSettings } from "./picker-settings.mjs";
 import { readAccountConfig, fillMissingAccountModels } from "./account-config.mjs";
 
 export const name = "copilot-auth";
@@ -402,7 +403,8 @@ async function loadUsage(ctx, slot, domain) {
 // DSH 0.2.2's launcher owns outbound HTTP/proxy policy before plugins load.
 // Ordinary fetch (including native pi-ai SDK calls) uses that policy. Never
 // replace global fetch/dispatcher or print proxy URL values from this plugin.
-export function apply(ctx) {
+export function apply(ctx, config = {}) {
+  const picker = pickerSettings(ctx, config, () => sessionFeature?.registry);
   const r = routes();
   // Route registration is owned by this plugin lifecycle, so HMR/reinstall
   // never leaves duplicate exact routes in a running Host.
@@ -993,6 +995,17 @@ export function apply(ctx) {
     },
   });
 
+  register({ kind: "exact", path: `${ROUTE_PREFIX}/picker`, async handler(req, res) {
+    if (!guard(req, res, "POST")) return;
+    let body;
+    try { body = await readJsonBody(req); }
+    catch { return json(res, 400, { error: "invalid body" }); }
+    try {
+      const result = await picker.request(body);
+      json(res, result.status, result.value);
+    } catch { json(res, 503, { error: "picker unavailable" }); }
+  } });
+
   // DEBUG 路由：诊断代理/网络状态
   register({
     kind: "exact",
@@ -1020,6 +1033,7 @@ export function apply(ctx) {
         listSlots: async () => (await listAccountSlots(ctx)).filter((slot) => !removedSessionAccounts.has(slot.key)),
         collectAccounts, refreshProfileById, setDefaultAccountById,
         getProfile: () => readConfiguredRoute(ctx),
+        pickerLayout: picker.layout,
       });
       if (childClosed || hostDisposed) { feature.dispose(); return; }
       sessionFeature = feature;

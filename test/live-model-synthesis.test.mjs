@@ -384,7 +384,9 @@ test("installed native PiAiAdapter serves account-scoped synthesized SDK-unknown
     return provider;
   };
 
+  let layout = {};
   const a = createAccountAdapter({
+    pickerLayout: () => layout,
     LlmAdapter, PiAiAdapter, LlmError, createNativeProvider, credentials,
     accountId: "copilot-auth/account-a", routeId: "copilot-account-a",
   });
@@ -398,6 +400,13 @@ test("installed native PiAiAdapter serves account-scoped synthesized SDK-unknown
   const modelsB = await b.listModels("copilot-account-b");
   assert.ok(modelsA.some((m) => m.id === unknownId));
   assert.ok(!modelsB.some((m) => m.id === unknownId));
+  layout = { pinnedModels: [unknownId] };
+  assert.equal((await a.listModels('copilot-account-a'))[0].id, unknownId);
+  layout = { hiddenModels: [unknownId] };
+  assert.deepEqual((await a.listModels('copilot-account-a')).map(m => m.id), [nativeKnown.id]);
+  assert.ok((await a.pickerPreview('copilot-account-a')).rows.some(m => m.id === unknownId));
+  assert.deepEqual(await b.listModels('copilot-account-b'), modelsB);
+  // Hiding affects the picker, not resolution or dispatch of existing sessions.
 
   const resolved = await a.resolveModel("copilot-account-a", unknownId);
   assert.equal(resolved.provider, "copilot-account-a");

@@ -38,7 +38,7 @@ const publicRow = (value) => {
 };
 
 export async function createSessionAccountFeature(ctx, { listSlots, collectAccounts, refreshProfileById,
-  setDefaultAccountById, getProfile = () => ({}), runtimeLoader = loadAccountRuntime, refreshAccess,
+  setDefaultAccountById, getProfile = () => ({}), pickerLayout, runtimeLoader = loadAccountRuntime, refreshAccess,
   forkProviderName = "fork", requestStateFactory = createSessionRequestState } = {}) {
   if (typeof ctx?.effect !== "function" || typeof ctx?.get !== "function" || typeof ctx?.plugin !== "function"
     || typeof ctx?.on !== "function" || [listSlots, collectAccounts, refreshProfileById, setDefaultAccountById, getProfile, runtimeLoader, requestStateFactory].some((value) => typeof value !== "function")) {
@@ -270,7 +270,7 @@ export async function createSessionAccountFeature(ctx, { listSlots, collectAccou
         if (!enabled()) { try { await adapter?.dispose?.(); } catch { /* no late publication */ } throw new SessionAccountFeatureError(); }
         return adapter;
       },
-      adapterOptions: { credentials: credentialService, profile: currentProfile, isEnabled: () => enabled(),
+      adapterOptions: { credentials: credentialService, profile: currentProfile, pickerLayout, isEnabled: () => enabled(),
         requestScope: async (request) => { requireEnabled(); const scope = await requestState.scopeForRequest(request); requireEnabled(); return scope; },
         beforeDispatch: async (request) => { requireEnabled(); const outcome = await fresh(request); requireEnabled(); if (outcome.refreshed) await reconcileForRead(); requireEnabled(); return outcome; },
         resolveAttachments: () => ctx.get("attachments"),
@@ -283,6 +283,7 @@ export async function createSessionAccountFeature(ctx, { listSlots, collectAccou
     try { await reconcile(); } catch { /* Remote/managed logical route remain available for profile repair. */ }
     if (closed) return handle; requireEnabled();
     managed = await createManagedGlobalAdapter({ LlmAdapter: runtime.LlmAdapter, LlmError: runtime.LlmError, resolveDefault,
+      displayName: "GitHub Copilot — Global default",
       onPublish(event) {
         requireEnabled(); const previous = knownDefault;
         knownDefault = event.available ? { accountId: event.accountId, defaultEpoch: event.defaultEpoch } : undefined;
