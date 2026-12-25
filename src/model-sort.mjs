@@ -271,10 +271,18 @@ export function sortCopilotModels(models, { mode = "config", metadataById, pinne
   return decorated.map((entry) => entry.model);
 }
 
+// Preserve a pinned model's underlying position for unpinning. The editor
+// supplies an already sorted preset; dispatch never depends on these lists.
+export function arrangePicker(preset, layout) {
+  const base = sortCopilotModels(preset, { pinnedModels: layout?.manualOrder });
+  const ordered = sortCopilotModels(base, { pinnedModels: layout?.pinnedModels });
+  return { base, ordered };
+}
+
 export function pickerRows(models, layout, metadataById) {
   const hidden = new Set(layout?.hiddenModels ?? []);
-  return sortCopilotModels(models, { mode: layout?.modelSort, pinnedModels: layout?.pinnedModels, metadataById })
-    .filter(model => !hidden.has(model.id));
+  const preset = sortCopilotModels(models, { mode: layout?.modelSort, metadataById });
+  return arrangePicker(preset, layout).ordered.filter(model => !hidden.has(model.id));
 }
 
 // Keep the slots of temporarily unavailable models while rearranging the visible catalog.

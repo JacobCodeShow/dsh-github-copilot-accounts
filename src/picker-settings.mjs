@@ -1,10 +1,15 @@
 import { MODEL_SORT_MODES, normalizeModelSort, normalizePinnedModels } from './model-sort.mjs';
 
 function preferences(config, route) {
-  const value = config?.pickerLayouts?.[route] ?? config ?? {};
+  const saved = config?.pickerLayouts?.[route];
+  const value = saved ?? config ?? {};
+  // Older per-account drafts stored the entire manual order as pinnedModels.
+  // Top-level pins, in contrast, have always been explicit favorites.
+  const legacy = saved && !Object.hasOwn(saved, 'manualOrder');
   return {
     modelSort: normalizeModelSort(value.modelSort),
-    pinnedModels: normalizePinnedModels(value.pinnedModels),
+    pinnedModels: normalizePinnedModels(legacy ? [] : value.pinnedModels),
+    manualOrder: normalizePinnedModels(legacy ? value.pinnedModels : value.manualOrder),
     hiddenModels: normalizePinnedModels(value.hiddenModels),
   };
 }
@@ -24,11 +29,11 @@ export function pickerSettings(ctx, config, registry) {
     if (registry()?.delegateForAccount(body.accountId) !== account) return invalid;
     const previous = layout(route);
     if (body.action === 'preview') return { status: 200, value: { rows, presets, layout: previous } };
-    const { modelSort, pinnedModels, hiddenModels } = body.layout ?? {};
-    const validIds = new Set([...rows.map(row => row.id), ...previous.pinnedModels, ...previous.hiddenModels]);
-    if (!MODEL_SORT_MODES.includes(modelSort) || ![pinnedModels, hiddenModels].every(ids =>
+    const { modelSort, pinnedModels, manualOrder, hiddenModels } = body.layout ?? {};
+    const validIds = new Set([...rows.map(row => row.id), ...previous.pinnedModels, ...previous.manualOrder, ...previous.hiddenModels]);
+    if (!MODEL_SORT_MODES.includes(modelSort) || ![pinnedModels, manualOrder, hiddenModels].every(ids =>
       Array.isArray(ids) && ids.every(id => validIds.has(id))) || !rows.some(row => !hiddenModels.includes(row.id))) return invalid;
-    const next = preferences({ modelSort, pinnedModels, hiddenModels }, route);
+    const next = preferences({ modelSort, pinnedModels, manualOrder, hiddenModels }, route);
     const entry = ctx.fiber?.entry;
     if (!entry || !ctx.configEditor?.edit) throw new Error('editor unavailable');
     await ctx.configEditor.edit(entry, raw => {

@@ -170,6 +170,25 @@ test("refresh HTTP and freshness persist compact modelPickerMeta per account", a
   });
 });
 
+test('pins do not freeze preset order or lose custom positions on unpin', () => {
+  const rows = ['x-2', 'x-3', 'x-1', 'x-4'].map(id => ({ id }));
+  const order = layout => pickerRows(rows, { modelSort:'family', ...layout }).map(m => m.id);
+  const pinnedModels = ['x-1','x-2'];
+  assert.deepEqual(order({ pinnedModels }), ['x-1','x-2','x-4','x-3']);
+  assert.deepEqual(order({ pinnedModels, hiddenModels:['x-1'] }), ['x-2','x-4','x-3']);
+  assert.deepEqual(order({ pinnedModels:moveModel(pinnedModels,1,0) }), ['x-2','x-1','x-4','x-3']);
+  const manualOrder = moveModel(['x-3','x-4'],0,1,['x-3','x-1','x-2']);
+  assert.deepEqual(order({ pinnedModels, manualOrder }), ['x-1','x-2','x-4','x-3']);
+  assert.deepEqual(order({ manualOrder }), ['x-4','x-1','x-2','x-3']);
+  assert.deepEqual(order({ pinnedModels:['missing','x-1'] }), ['x-1','x-4','x-3','x-2']);
+});
+
+test('legacy per-route drag snapshots are manual; global pins remain pins', () => {
+  const picker = pickerSettings({}, { pinnedModels:['g'], pickerLayouts:{ a:{ pinnedModels:['b','c'] } } });
+  assert.deepEqual(picker.layout('a'), { modelSort:'config', pinnedModels:[], manualOrder:['b','c'], hiddenModels:[] });
+  assert.deepEqual(picker.layout('b').pinnedModels,['g']);
+});
+
 test("account layouts preserve unrelated settings, reject stale writes and recover hidden entries", async () => {
   const edits = [];
   const fakeEntry = { options: { id: "copilot-auth", config: {} } };
@@ -183,7 +202,7 @@ test("account layouts preserve unrelated settings, reject stale writes and recov
   const config = fakeEntry.options.config = { other: true };
   const picker = pickerSettings(ctx, config, () => ({ delegateForAccount: id => id === 'a' ? account : undefined }));
   const previous = (await picker.request({action:'preview',accountId:'a'})).value.layout;
-  const layout = { ...previous, pinnedModels: moveModel(['a','b','c'],2,0), hiddenModels:['b'] };
+  const layout = { ...previous, pinnedModels: ['c'], manualOrder:['b','a','c'], hiddenModels:['b'] };
   const save = changes => picker.request({ action:'save', accountId:'a', previous, layout, ...changes });
   assert.equal((await save({accountId:'other'})).status,404);
   for (const overrides of [{modelSort:'bad'}, {hiddenModels:['a','b','c']}, {pinnedModels:['other']}]) {
