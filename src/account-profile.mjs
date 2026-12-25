@@ -120,7 +120,23 @@ export async function compileAccountProfile({ Context, Config, applyPiAi, create
       return result;
     };
     const explicitModels = Array.isArray(raw.models);
-    result = { profileDefaults, createNativeProvider, explicitModels };
+    const explicitContextWindowSet = new Set();
+    if (Array.isArray(raw.models)) {
+      for (const entry of raw.models) {
+        if (object(entry) && typeof entry.id === "string" && entry.id !== "" && entry.contextWindow !== undefined) {
+          explicitContextWindowSet.add(entry.id);
+        }
+      }
+    }
+    if (object(raw.modelOverrides)) {
+      for (const [id, override] of Object.entries(raw.modelOverrides)) {
+        if (id !== "" && object(override) && override.contextWindow !== undefined) {
+          explicitContextWindowSet.add(id);
+        }
+      }
+    }
+    const explicitContextWindowIds = [...explicitContextWindowSet];
+    result = { profileDefaults, createNativeProvider, explicitModels, explicitContextWindowIds };
   } catch (error) {
     if (errors.has(error)) throw error;
     // Native schema/header errors may contain supplied values; no cause or raw

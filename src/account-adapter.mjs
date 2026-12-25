@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { accountCredentialIdentity } from "./account-identity.mjs";
 import { ACCOUNT_REQUEST_CONTEXT } from "./account-request-context.mjs";
 import { GLOBAL_COPILOT_ROUTE, isAccountRoute, accountRouteId } from "./account-route-id.mjs";
-import { mergeLiveSynthesizedModels } from "./live-model-synthesis.mjs";
+import { applyLiveContextWindows, mergeLiveSynthesizedModels } from "./live-model-synthesis.mjs";
 
 export const NATIVE_COPILOT_PROVIDER = "github-copilot";
 const AFFINITY_HEADERS = ["session_id", "x-session-id", "x-session-affinity", "x-client-request-id"];
@@ -199,7 +199,8 @@ const DEFAULT_PROFILE = Object.freeze({
  */
 export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProvider,
   credentials, accountId, routeId, displayName = routeId, profileDefaults = {},
-  isEnabled = () => true, modelIds, explicitModels = false, resolveAttachments, resolveImageAccess,
+  isEnabled = () => true, modelIds, explicitModels = false, explicitContextWindowIds,
+  resolveAttachments, resolveImageAccess,
   prepareHeaders, onReplayDegrade, beforeDispatch, requestScope, LlmError = AccountAdapterError } = {}) {
   const fail = (message, code) => new LlmError(message, code);
   if (typeof LlmAdapter !== "function" || typeof PiAiAdapter !== "function" || typeof createNativeProvider !== "function") {
@@ -232,6 +233,12 @@ export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProv
     throw fail("Invalid account model selection", "INVALID_ACCOUNT_CONFIG");
   }
   const selectedIds = modelIds === undefined ? undefined : new Set(modelIds);
+  if (explicitContextWindowIds !== undefined && (!Array.isArray(explicitContextWindowIds) || explicitContextWindowIds.some((id) => typeof id !== "string"))) {
+    throw fail("Invalid account model configuration", "INVALID_ACCOUNT_CONFIG");
+  }
+  const pinnedContextWindowIds = explicitContextWindowIds === undefined || explicitContextWindowIds.length === 0
+    ? undefined
+    : new Set(explicitContextWindowIds);
   const defaults = { ...clone(profileDefaults), ...DEFAULT_PROFILE,
     ...Object.fromEntries(Object.keys(DEFAULT_PROFILE).filter((key) => profileDefaults[key] !== undefined).map((key) => [key, profileDefaults[key]])) };
   let disposed = false;
@@ -329,6 +336,9 @@ export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProv
     const baseFiltered = catalog.filter((m) => (allowed === undefined || allowed.has(m.id)) && (selectedIds === undefined || selectedIds.has(m.id)));
     const liveDescriptors = Array.isArray(grant.account?.liveModels) ? grant.account.liveModels : [];
     if (liveDescriptors.length === 0) return baseFiltered;
+    // Prefer authoritative per-account live contextWindow over static SDK values,
+    // while keeping explicit user-configured contextWindow overrides intact.
+    const liveSizedBase = applyLiveContextWindows(baseFiltered, liveDescriptors, pinnedContextWindowIds);
     // Synthesize SDK-unknown live models for this account when the model is
     // permitted by the account's live availability. Both compiled catalog
     // entries (including hand-declared models) and native SDK entries take
@@ -336,12 +346,12 @@ export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProv
     const knownIds = new Set([...sdkCatalog.map((m) => m.id), ...catalog.map((m) => m.id)]);
     const unknownDescriptors = liveDescriptors.filter((d) => typeof d?.id === "string" && !knownIds.has(d.id)
       && (selectedIds === undefined || selectedIds.has(d.id)));
-    if (unknownDescriptors.length === 0) return baseFiltered;
+    if (unknownDescriptors.length === 0) return liveSizedBase;
     // Respect explicit user-owned empty lists (`models: []` compiled to empty).
-    if (explicitModels && catalog.length === 0) return baseFiltered;
+    if (explicitModels && catalog.length === 0) return liveSizedBase;
     const mergedWithSdk = mergeLiveSynthesizedModels(sdkCatalog, unknownDescriptors, allowed);
     const synthesized = mergedWithSdk.slice(sdkCatalog.length);
-    return synthesized.length === 0 ? baseFiltered : [...baseFiltered, ...synthesized];
+    return synthesized.length === 0 ? liveSizedBase : [...liveSizedBase, ...synthesized];
   };
   const requireModel = (models, model) => {
     if (!models.some((entry) => entry.id === model)) throw fail("Model is not available for this Copilot account", "UNKNOWN_MODEL");
