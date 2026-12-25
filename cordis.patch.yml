@@ -50,3 +50,7 @@
     providers:
       github-copilot:
         displayName: GitHub Copilot
+        # Keep aggregate base64 image payload below Copilot's ~3.5-4 MiB gateway
+        # 413 ceiling so DSH's image-offload plugin can offload older images
+        # before requests (and compaction summaries) hit 413 Request Entity Too Large.
+        maxRequestImageBytes: 2621440

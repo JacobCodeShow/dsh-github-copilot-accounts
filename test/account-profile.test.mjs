@@ -38,6 +38,10 @@ function fixture(behavior = {}) {
     const profile = { provider: NATIVE, displayName: "Compiled Label", streamIdleTimeoutMs: 1111,
       configuredMaxTokens: new Map([["fake-model", 123]]), modelErrors: behavior.modelError ? new Map([["bad", "FAKE_PRIVATE_MODEL_ERROR"]]) : new Map(),
       ...(behavior.catalogError ? { catalogError: "FAKE_PRIVATE_CATALOG_ERROR" } : {}),
+      ...(behavior.compiledImageDefaults ? {
+        maxRequestImageBytes: config.providers[NATIVE].maxRequestImageBytes ?? 20 * 1024 * 1024,
+        requestImageBudgetCount: config.providers[NATIVE].requestImageBudgetCount ?? 20,
+      } : {}),
       headers: clone(config.providers[NATIVE].headers ?? {}), piProvider: provider };
     const capture = root.get("llm");
     capture.registerConfigurableProviders([]); capture.registerModelDiscovery("private", () => { throw new Error("must never be called"); });
@@ -61,6 +65,20 @@ test("private profile compilation provides only capture LLM, disposes root, deta
   assert.equal(compiled.profileDefaults.streamIdleTimeoutMs, 1111);
   assert.equal(compiled.profileDefaults.configuredMaxTokens.get("fake-model"), 123);
   assert.deepEqual(compiled.profileDefaults.headers, { "X-Profile": "safe" });
+});
+
+test("low maxRequestImageBytes caps default requestImageBudgetCount on 0.3.x without overriding explicit user values", async () => {
+  const f = fixture({ compiledImageDefaults: true });
+  // Default 2.5 MiB Copilot cap -> divisor scaled from 20 to 4.
+  const lowDefault = await f.run({ maxRequestImageBytes: 2621440 });
+  assert.equal(lowDefault.profileDefaults.maxRequestImageBytes, 2621440);
+  assert.equal(lowDefault.profileDefaults.requestImageBudgetCount, 4);
+  // Explicit user requestImageBudgetCount is preserved verbatim.
+  const explicitDivisor = await f.run({ maxRequestImageBytes: 2621440, requestImageBudgetCount: 10 });
+  assert.equal(explicitDivisor.profileDefaults.requestImageBudgetCount, 10);
+  // Larger user maxRequestImageBytes (> 4 MiB) keeps DSH's default divisor (20).
+  const highBudget = await f.run({ maxRequestImageBytes: 10 * 1024 * 1024 });
+  assert.equal(highBudget.profileDefaults.requestImageBudgetCount, 20);
 });
 
 test("native factory returns independent provider/auth/model objects that survive disposal", async () => {
