@@ -163,7 +163,10 @@ export function createAccountFreshness({ credentials, refreshAccess, now = Date.
       const nextRefreshAt = completedAt + seconds * 1000;
       delete latestAccount.accessRefreshFailureFor;
       delete latestAccount.accessRefreshRetryAfter;
-      if (result.availableModelIds !== undefined) delete latestAccount.modelPickerMeta;
+      if (result.availableModelIds !== undefined) {
+        if (result.availableModels === undefined) delete latestAccount.liveModels;
+        delete latestAccount.modelPickerMeta;
+      }
       if (isValidModelPickerMetaMap(result.modelPickerMeta)) latestAccount.modelPickerMeta = copy(result.modelPickerMeta);
       next.account = { ...latestAccount, accessRefreshAfter: nextRefreshAt, accessRefreshFor: fingerprint(next),
         ...(result.availableModels === undefined ? {} : { liveModels: copy(result.availableModels) }) };

@@ -55,6 +55,23 @@ test("unknown freshness refreshes once; persisted metadata suppresses concurrent
   assert.equal(f.calls.length, 1);
 });
 
+for (const catalogRefreshed of [true, false]) {
+  test(`refresh preserves account information and ${catalogRefreshed ? "drops obsolete" : "retains"} live model metadata`, async () => {
+    const f = fixture({ refreshAccess: async () => ({ access: "FAKE_A_NEW", expires: START + 3600000,
+      ...(catalogRefreshed ? { availableModelIds: ["model-one"] } : {}) }) });
+    const payload = f.credentials.records.get(A).payload;
+    const originalAccount = payload.account;
+    const liveModels = [{ id: "model-one", name: "Model One", api: "openai-responses", contextWindow: 1000000, maxTokens: 32000, input: ["text"] }];
+    payload.account = { ...originalAccount, liveModels };
+
+    assert.equal((await invoke(f)).refreshed, true);
+    const { accessRefreshAfter, accessRefreshFor, ...account } = f.credentials.records.get(A).payload.account;
+    assert.equal(accessRefreshAfter, START + 25 * 60000);
+    assert.match(accessRefreshFor, /^sha256:[a-f0-9]{64}$/);
+    assert.deepEqual(account, { ...originalAccount, ...(catalogRefreshed ? {} : { liveModels }) });
+  });
+}
+
 test("known-fresh B bypasses A held behind a document-global writer lock", async () => {
   const credentials = memory(), original = credentials.modifyRecord.bind(credentials);
   let documentTail = Promise.resolve();
