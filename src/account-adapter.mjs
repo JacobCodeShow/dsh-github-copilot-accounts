@@ -185,9 +185,9 @@ export function accountMessagesToNative(messages, { routeId, accountId, scope, c
 }
 
 const DEFAULT_PROFILE = Object.freeze({
-  streamIdleTimeoutMs: 300000, maxRequestImageBytes: 20 * 1024 * 1024,
+  streamIdleTimeoutMs: 300000, maxRequestImageBytes: 2621440,
   maxRequestImages: 50, imageOffloadCountQuantum: 10,
-  requestImageBudgetCount: 20, requestImagePixelBudget: 2048 * 2048,
+  requestImageBudgetCount: 4, requestImagePixelBudget: 2048 * 2048,
   requestImageMaxBytes: 1024 * 1024,
 });
 

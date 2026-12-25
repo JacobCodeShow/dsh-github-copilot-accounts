@@ -95,6 +95,17 @@ export async function compileAccountProfile({ Context, Config, applyPiAi, create
     const { piProvider: _provider, ...defaults } = compiled;
     for (const key of ["apiKeyEnv", "provider", "displayName", "catalogError", "api", "baseURL"]) delete defaults[key];
     const profileDefaults = copy(defaults);
+    // DSH 0.3.x divides maxRequestImageBytes by requestImageBudgetCount (default 20)
+    // to derive the per-image byte cap. When maxRequestImageBytes is set low for
+    // Copilot's gateway ceiling (<= 4 MiB) and the user did not explicitly set
+    // requestImageBudgetCount, cap the divisor to 4 so individual images keep a
+    // usable budget (~480 KiB raw at 2.5 MiB) instead of being crushed to ~96 KiB.
+    if (raw.requestImageBudgetCount === undefined
+      && typeof profileDefaults.requestImageBudgetCount === "number"
+      && typeof profileDefaults.maxRequestImageBytes === "number"
+      && profileDefaults.maxRequestImageBytes <= 4 * 1024 * 1024) {
+      profileDefaults.requestImageBudgetCount = Math.min(profileDefaults.requestImageBudgetCount, 4);
+    }
     const createNativeProvider = () => {
       const fresh = createBaseProvider();
       if (fresh?.id !== NATIVE || typeof fresh.stream !== "function" || typeof fresh.streamSimple !== "function") {

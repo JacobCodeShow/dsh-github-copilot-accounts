@@ -64,4 +64,7 @@ test("patch llm-pi-ai 行预置 github-copilot 路由（base 层，无 apiKeyEnv
   assert.equal(row?.name, "@deepseek-ai/dsh-llm-pi-ai");
   assert.equal(row?.config?.providers?.["github-copilot"]?.displayName, "GitHub Copilot");
   assert.equal(row?.config?.providers?.["github-copilot"]?.apiKeyEnv, undefined);
+  assert.equal(row?.config?.providers?.["github-copilot"]?.maxRequestImageBytes, 2621440);
+  // Keep 0.2.x patch compatibility: requestImageBudgetCount is only scaled in account-profile.mjs on 0.3.x.
+  assert.equal(row?.config?.providers?.["github-copilot"]?.requestImageBudgetCount, undefined);
 });
