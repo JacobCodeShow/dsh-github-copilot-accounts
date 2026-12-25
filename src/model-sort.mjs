@@ -279,10 +279,10 @@ export function arrangePicker(preset, layout) {
   return { base, ordered };
 }
 
-export function pickerRows(models, layout, metadataById) {
+export function pickerRows(models, layout, metadataById, admittedModel) {
   const hidden = new Set(layout?.hiddenModels ?? []);
   const preset = sortCopilotModels(models, { mode: layout?.modelSort, metadataById });
-  return arrangePicker(preset, layout).ordered.filter(model => !hidden.has(model.id));
+  return arrangePicker(preset, layout).ordered.filter(model => model.id === admittedModel || !hidden.has(model.id));
 }
 
 // Keep the slots of temporarily unavailable models while rearranging the visible catalog.

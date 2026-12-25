@@ -4,6 +4,7 @@ import { createAccountAdapter, createAccountCredentialStore, accountMessagesToNa
 import { requestContextKey, requestTransportKey } from "../src/session-request-state.mjs";
 import { ACCOUNT_REQUEST_CONTEXT } from "../src/account-request-context.mjs";
 import { GLOBAL_COPILOT_ROUTE } from "../src/account-route-id.mjs";
+import { createSessionAccountController } from "../src/session-account-controller.mjs";
 
 const A = "copilot-auth/account-a", B = "copilot-auth/account-b";
 const RA = "copilot-account-a", RB = "copilot-account-b";
@@ -110,6 +111,42 @@ const request = (provider = RA, model = "tools", extra = {}) => ({ provider, mod
 const collect = async (iterable) => { const chunks = []; for await (const chunk of iterable) chunks.push(chunk); return chunks; };
 const finish = (chunks) => chunks.find((chunk) => chunk.type === "finish");
 const assistant = (provider, model, replayState) => ({ role: "assistant", content: [{ type: "reasoning", text: "mock reasoning" }, { type: "tool-call", id: "fake-tool", name: "lookup", arguments: '{"query":"safe"}' }], source: { provider, model, replayState } });
+
+test("binding the existing hidden model preserves the picker and saved account", async () => {
+  const f = fixture();
+  const adapter = f.make(A, RA, { pickerLayout: () => ({ hiddenModels: ["text"] }) });
+  const account = { id: A, routeId: RA };
+  const savedAccount = copy(f.credentials.records.get(A));
+  const entered = deferred(), release = deferred();
+  let selected = { provider: NATIVE, model: "text" };
+  const agent = { status: "idle", session: { id: "binding" }, model: { current: () => selected } };
+  const listModels = (provider) => adapter.listModels(provider);
+  const controller = createSessionAccountController({
+    sessionController: {
+      resolveAgent: async () => ({ agent }),
+      async selectModel({ sessionId, ...target }) {
+        assert.equal(sessionId, "binding");
+        entered.resolve();
+        await release.promise;
+        assert.ok((await listModels(target.provider)).some(({ id }) => id === target.model));
+        selected = target;
+        return { selected };
+      },
+    },
+    llm: { listModels, resolveCallConfig: ({ provider, model }) => adapter.resolveModel(provider, model) },
+    registry: { account: () => account, accountForRoute: () => account },
+    policy: { version: 1, active: true, isControllerProtected: () => true, withSessionSelectionOnly: (operation) => operation() },
+    authorizeSession: async () => true,
+  });
+  const binding = controller.bind({ sessionId: "binding", accountId: A });
+  await Promise.race([binding, entered.promise]);
+  try { assert.deepEqual((await listModels(RA)).map(({ id }) => id), ["tools"]); }
+  finally { release.resolve(); }
+  assert.deepEqual((await binding).accepted, { provider: RA, model: "text" });
+  assert.deepEqual((await listModels(RA)).map(({ id }) => id), ["tools"]);
+  assert.deepEqual(f.credentials.records.get(A), savedAccount);
+  assert.deepEqual(f.credentials.writes, []);
+});
 
 test("account aliases preserve capabilities, retry and image forwarding with native ids", async () => {
   const f = fixture(), retryPolicy = { attempts: 2 };

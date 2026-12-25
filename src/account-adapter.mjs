@@ -3,7 +3,7 @@
 import { normalizeDomain } from "./shared.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { accountCredentialIdentity } from "./account-identity.mjs";
-import { ACCOUNT_REQUEST_CONTEXT } from "./account-request-context.mjs";
+import { ACCOUNT_REQUEST_CONTEXT, admittedAccountModel } from "./account-request-context.mjs";
 import { GLOBAL_COPILOT_ROUTE, isAccountRoute, accountRouteId } from "./account-route-id.mjs";
 import { applyLiveContextWindows, mergeLiveSynthesizedModels } from "./live-model-synthesis.mjs";
 import { pickerRows, sortCopilotModels, MODEL_SORT_MODES } from "./model-sort.mjs";
@@ -394,7 +394,7 @@ export function createAccountAdapter({ LlmAdapter, PiAiAdapter, createNativeProv
       own(provider);
       const rows = await waitFor(inner.listModels(NATIVE_COPILOT_PROVIDER), lifecycle.signal);
       own(provider);
-      return pickerRows(rows, pickerLayout(routeId), picker.meta).map(aliasModel);
+      return pickerRows(rows, pickerLayout(routeId), picker.meta, admittedAccountModel()).map(aliasModel);
     }
     async resolveModel(provider, model, signal) {
       signal = signalFor(signal);

@@ -1,4 +1,5 @@
 import { isAccountRoute, GLOBAL_COPILOT_ROUTE } from "./account-route-id.mjs";
+import { withAccountModelAdmission } from "./account-request-context.mjs";
 
 export class SessionAccountError extends Error {
   constructor(message, code, status = 409) { super(message); this.name = "SessionAccountError"; this.code = code; this.status = status; }
@@ -93,8 +94,9 @@ export function createSessionAccountController({ sessionController, llm, registr
         const account = accountId === null ? undefined : registry.account(accountId);
         if (accountId !== null && account === undefined) throw new SessionAccountError("Selected account is unavailable", "ACCOUNT_UNAVAILABLE", 404);
         const selected = { ...before, provider: accountId === null ? GLOBAL_COPILOT_ROUTE : account.routeId };
+        const forAdmission = (check) => withAccountModelAdmission(selected.model, check);
         let offered;
-        try { offered = await llm.listModels(selected.provider); }
+        try { offered = await forAdmission(() => llm.listModels(selected.provider)); }
         catch (error) {
           if (error?.code === "ACCOUNT_COMPACTION_RESTART_REQUIRED") throw new SessionAccountError("Restart DSH to apply compaction policy for this account", "ACCOUNT_COMPACTION_RESTART_REQUIRED", 409);
           throw new SessionAccountError("Selected account model catalog is unavailable", "ACCOUNT_MODEL_UNAVAILABLE");
@@ -103,7 +105,7 @@ export function createSessionAccountController({ sessionController, llm, registr
           throw new SessionAccountError("Selected account does not offer the current model", "ACCOUNT_MODEL_UNAVAILABLE");
         }
         // Validate without substituting an effort/model or choosing a fallback.
-        try { await llm.resolveCallConfig(selected); }
+        try { await forAdmission(() => llm.resolveCallConfig(selected)); }
         catch { throw new SessionAccountError("Selected account does not support the current model controls", "ACCOUNT_MODEL_UNAVAILABLE"); }
         requirePolicy();
         await allowed(sessionId, "write");
@@ -118,7 +120,7 @@ export function createSessionAccountController({ sessionController, llm, registr
         // A stream beginning during its async admission stays on its captured old
         // route; native selection only affects a later prepared step, never tokens
         // or credentials of a request already in flight.
-        const result = await policy.withSessionSelectionOnly(() => sessionController.selectModel({ sessionId, ...selected }));
+        const result = await policy.withSessionSelectionOnly(() => forAdmission(() => sessionController.selectModel({ sessionId, ...selected })));
         if (!sameSelection(result?.selected, selected)) throw new SessionAccountError("Unexpected model selection response", "SELECTION_FAILED", 502);
         return { accepted: selectionOf(result.selected), ...stateOf(sessionId, agent) };
       });

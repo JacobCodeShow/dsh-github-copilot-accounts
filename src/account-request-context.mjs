@@ -1,7 +1,13 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 // Adapter-owned transport metadata. Never serialized as model input or accepted
 // from browser RPC. A managed logical route delegates to a fixed account route
 // without changing the outer immutable DSH request/session identity.
 export const ACCOUNT_REQUEST_CONTEXT = Symbol.for("copilot-auth.account-request-context.v1");
+
+const modelAdmission = new AsyncLocalStorage();
+export const withAccountModelAdmission = (model, operation) => modelAdmission.run(model, operation);
+export const admittedAccountModel = () => modelAdmission.getStore();
 
 const validEpoch = (value) => typeof value === "string" && value !== ""
   || Number.isSafeInteger(value) && value >= 0;
