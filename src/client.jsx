@@ -447,7 +447,7 @@ function AccountCard({ t, account, month, busy, menuOpen, onToggleMenu, onActiva
         </div>
       </div>
       <UsageBlock t={t} month={month} plan={account.plan} usage={account.usage} usageError={account.usageError} />
-      <PickerEditor accountId={account.id} t={t} styles={styles} busy={busy} />
+      <PickerEditor accountId={account.id} t={t} busy={busy} />
     </div>
   );
 }

@@ -283,6 +283,7 @@ export async function createSessionAccountFeature(ctx, { listSlots, collectAccou
     try { await reconcile(); } catch { /* Remote/managed logical route remain available for profile repair. */ }
     if (closed) return handle; requireEnabled();
     managed = await createManagedGlobalAdapter({ LlmAdapter: runtime.LlmAdapter, LlmError: runtime.LlmError, resolveDefault,
+      displayName: "GitHub Copilot — Global default",
       onPublish(event) {
         requireEnabled(); const previous = knownDefault;
         knownDefault = event.available ? { accountId: event.accountId, defaultEpoch: event.defaultEpoch } : undefined;

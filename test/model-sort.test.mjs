@@ -19,7 +19,7 @@ const LIVE_17_META = {
   "gemini-4-neon": { category: "versatile", priceCategory: "medium", inputPrice: 300, preview: false },
   "gpt-5.3-codex": { category: "powerful", priceCategory: "medium", inputPrice: 175, preview: false },
   "gpt-5.6-luna": { category: "lightweight", priceCategory: "low", inputPrice: 20, preview: false },
-  "gpt-5.6-sol-fast": { category: "powerful", priceCategory: "very_high", inputPrice: 800, preview: false },
+  "gpt-5.6-demo": { category: "powerful", priceCategory: "very_high", inputPrice: 800, preview: false },
   "gpt-5.6-sol": { category: "powerful", priceCategory: "high", inputPrice: 400, preview: false },
   "gpt-6.1-sol": { category: "powerful", priceCategory: "medium", inputPrice: 200, preview: false },
   "gpt-6.1-terra": { category: "versatile", priceCategory: "low", inputPrice: 100, preview: false },
@@ -30,9 +30,9 @@ const LIVE_17_META = {
   "gpt-6.2-sol": { category: "powerful", priceCategory: "medium", inputPrice: 200, preview: false },
   "gpt-6.3-astra": { category: "powerful", priceCategory: "very_high", inputPrice: 800, preview: false },
   "grok-4.7": { category: "versatile", priceCategory: "medium", inputPrice: 200, preview: false },
-  "mai-code-2-flash": { category: "lightweight", priceCategory: "low", inputPrice: 20, preview: false },
-  "mai-code-2.1": { category: "powerful", priceCategory: "low", inputPrice: 100, preview: false },
-  "mai-code-2": { category: "powerful", priceCategory: "low", inputPrice: 100, preview: false },
+  "mai-demo-2-flash": { category: "lightweight", priceCategory: "low", inputPrice: 20, preview: false },
+  "mai-demo-2.9": { category: "powerful", priceCategory: "low", inputPrice: 100, preview: false },
+  "mai-demo-2": { category: "powerful", priceCategory: "low", inputPrice: 100, preview: false },
 };
 
 const LIVE_17_MODELS = Object.keys(LIVE_17_META).map((id) => ({ id }));
@@ -40,8 +40,8 @@ const LIVE_17_MODELS = Object.keys(LIVE_17_META).map((id) => ({ id }));
 test("parseModelId extracts normalized family, product-line series, and numeric version vectors", () => {
   assert.deepEqual(parseModelId("gpt-6.3-astra"), { family: "gpt", series: "astra", version: [6, 3] });
   assert.deepEqual(parseModelId("gpt-6-astra"), { family: "gpt", series: "astra", version: [6] });
-  assert.deepEqual(parseModelId("mai-code-2.1"), { family: "mai", series: "code", version: [2, 1] });
-  assert.deepEqual(parseModelId("mai-code-2-flash"), { family: "mai", series: "code-flash", version: [2] });
+  assert.deepEqual(parseModelId("mai-demo-2.9"), { family: "mai", series: "demo", version: [2, 9] });
+  assert.deepEqual(parseModelId("mai-demo-2-flash"), { family: "mai", series: "demo-flash", version: [2] });
   assert.deepEqual(parseModelId("claude-opus-5.5"), { family: "claude", series: "opus", version: [5, 5] });
   assert.deepEqual(parseModelId("gemini-4-neon"), { family: "gemini", series: "neon", version: [4] });
   assert.deepEqual(parseModelId("grok-4.7"), { family: "grok", series: "", version: [4, 7] });
@@ -73,19 +73,19 @@ test("sortCopilotModels mode=latest-first promotes latest current-generation mod
     "gpt-6.1-terra",
     "gpt-6-luna",
     "gemini-4-neon",
-    "mai-code-2.1",
-    "mai-code-2-flash",
+    "mai-demo-2.9",
+    "mai-demo-2-flash",
     "grok-4.7",
     // Superseded / older-generation models, grouped by family & version descending
     "gpt-6.2-astra",
     "gpt-6.1-sol",
     "gpt-6-astra",
     "gpt-6-sol",
-    "gpt-5.6-sol-fast",
+    "gpt-5.6-demo",
     "gpt-5.6-sol",
     "gpt-5.6-luna",
     "gpt-5.3-codex",
-    "mai-code-2",
+    "mai-demo-2",
   ]);
 });
 
@@ -93,10 +93,10 @@ test("sortCopilotModels honors pinnedModels ahead of every mode", () => {
   const sorted = sortCopilotModels(LIVE_17_MODELS, {
     mode: "latest-first",
     metadataById: LIVE_17_META,
-    pinnedModels: ["gemini-4-neon", "mai-code-2.1", "nonexistent-id"],
+    pinnedModels: ["gemini-4-neon", "mai-demo-2.9", "nonexistent-id"],
   }).map((m) => m.id);
   assert.equal(sorted[0], "gemini-4-neon");
-  assert.equal(sorted[1], "mai-code-2.1");
+  assert.equal(sorted[1], "mai-demo-2.9");
   assert.equal(sorted[2], "gpt-6.3-astra");
   assert.equal(sorted.length, LIVE_17_MODELS.length);
   assert.deepEqual(normalizePinnedModels([" gemini-4-neon ", "", "gemini-4-neon", 123]), ["gemini-4-neon"]);
@@ -111,13 +111,26 @@ test("sortCopilotModels supports family, category, and config modes", () => {
 
   const byCategory = sortCopilotModels(LIVE_17_MODELS, { mode: "category", metadataById: LIVE_17_META }).map((m) => m.id);
   assert.equal(byCategory[0], "gpt-6.3-astra");
-  assert.equal(byCategory.indexOf("mai-code-2") < byCategory.indexOf("gemini-4-neon"), true);
+  assert.equal(byCategory.indexOf("mai-demo-2") < byCategory.indexOf("gemini-4-neon"), true);
   assert.equal(byCategory.indexOf("grok-4.7") < byCategory.indexOf("gpt-6-luna"), true);
 
   const byConfig = sortCopilotModels(LIVE_17_MODELS, { mode: "config", metadataById: LIVE_17_META }).map((m) => m.id);
   assert.deepEqual(byConfig, LIVE_17_MODELS.map((m) => m.id));
   assert.equal(normalizeModelSort("invalid", DEFAULT_MODEL_SORT), "config");
   assert.deepEqual(MODEL_SORT_MODES, ["latest-first", "family", "category", "config"]);
+});
+
+test('manual ordering keeps new models below existing rows and restores absent slots', () => {
+  const rows = ids => ids.map(id => ({ id }));
+  const all = rows(['x-3', 'x-1', 'x-2', 'x-4']);
+  const layout = { pinnedModels: ['x-2', 'x-1'], hiddenModels: [], modelSort: 'latest-first' };
+  assert.deepEqual(pickerRows(all, layout), rows(['x-2', 'x-1', 'x-4', 'x-3']));
+  layout.pinnedModels = moveModel(['x-1', 'x-4', 'x-3'], 2, 0, layout.pinnedModels);
+  assert.deepEqual(pickerRows(all, layout), rows(['x-2', 'x-3', 'x-1', 'x-4']));
+  layout.hiddenModels = ['x-2'];
+  assert.deepEqual(pickerRows(all, layout), rows(['x-3', 'x-1', 'x-4']));
+  assert.deepEqual(pickerRows([], layout), []);
+  assert.deepEqual(pickerRows(all, { ...layout, pinnedModels: [] }), rows(['x-4','x-3','x-1']));
 });
 
 test("refresh HTTP and freshness persist compact modelPickerMeta per account", async () => {

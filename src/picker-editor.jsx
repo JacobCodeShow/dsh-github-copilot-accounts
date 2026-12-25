@@ -3,28 +3,76 @@ import { moveModel, sortCopilotModels } from './model-sort.mjs';
 
 export const pickerCopy = {
   zh: {
-    picker: '模型列表', editPicker: '管理模型：排序与隐藏', preset: '应用排序预设',
-    'latest-first': '各家族当代最新款优先', family: '按家族 · 新版优先', category: '按能力 · 强力优先', config: '原始顺序',
-    dragHint: '拖动左侧手柄或用箭头调整顺序。应用预设会重排列表，保留隐藏项。',
+    picker: '模型列表', editPicker: '管理模型列表', preset: '排序预设',
+    'latest-first': '最新优先', family: '按家族', category: '按能力', config: '原始顺序',
+    dragHint: '拖动排序，点击眼睛隐藏或恢复。', customHint: '新模型排在末尾。切换预设将替换手动排序，保留隐藏项。',
+    latestHint: '各家族当前一代的系列新品优先，旧款保留在下方。', familyHint: '同一家族的模型排在一起，新版本优先。', categoryHint: '按强力、全能、轻量排列，同档按家族和版本排序。',
     custom: '自定义', visible: '可见', up: '上移', down: '下移', hide: '隐藏', show: '恢复', showAll: '全部恢复',
     savePicker: '保存', savedPicker: '已保存', dirtyPicker: '未保存', emptyPicker: '此账号暂无可用模型。',
     pickerError: '无法读取或保存列表，请重新加载后重试。', reloadPicker: '重新加载', drag: '拖动排序',
   },
   en: {
-    picker: 'Model picker', editPicker: 'Manage models: order and visibility', preset: 'Apply sort preset',
-    'latest-first': 'Latest in current generation', family: 'Family · newest first', category: 'Capability · powerful first', config: 'Original order',
-    dragHint: 'Drag a handle or use the arrows. Applying a preset replaces manual order but keeps hidden models.',
+    picker: 'Model picker', editPicker: 'Manage models', preset: 'Sort preset',
+    'latest-first': 'Latest', family: 'Family', category: 'Capability', config: 'Original',
+    dragHint: 'Drag to reorder. Use the eye to hide or restore.', customHint: 'New models follow your list. Presets reset order, not visibility.',
+    latestHint: 'Current generation first, then older models.', familyHint: 'Grouped by family, newest version first.', categoryHint: 'Powerful, versatile, then lightweight. Grouped by family within each tier.',
     custom: 'Custom', visible: 'visible', up: 'Move up', down: 'Move down', hide: 'Hide', show: 'Restore', showAll: 'Show all',
     savePicker: 'Save', savedPicker: 'Saved', dirtyPicker: 'Unsaved', emptyPicker: 'No models available for this account.',
     pickerError: 'Could not load or save. Reload the list and try again.', reloadPicker: 'Reload', drag: 'Drag to reorder',
   },
 };
 
-const line = { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' };
-const fill = { flex: 1, minWidth: 0, overflowWrap: 'anywhere' };
-const border = '1px solid var(--dsw-alias-border-l4, currentColor)';
+function Icon({ name }) {
+  const path = {
+    up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', right: 'M9 6l6 6-6 6',
+    eye: 'M2 12Q12 -4 22 12Q12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+    off: 'M3 3l18 18M9 5q8-2 13 7l-3 4M5 8l-3 4q6 10 15 6M10 10a3 3 0 0 0 4 4',
+    sliders: 'M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  };
+  return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {name === 'grip' ? [8, 16].flatMap(x => [5, 12, 19].map(y => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.7" fill="currentColor" stroke="none" />)) : <path d={path[name]} />}
+  </svg>;
+}
 
-export function PickerEditor({ accountId, t, styles, busy }) {
+const css = `
+.ghc-layout { --accent:var(--dsw-alias-state-business-primary); --muted:var(--dsw-alias-label-secondary); --rule:var(--dsw-alias-border-l2); --wash:color-mix(in srgb,currentColor 5%,transparent); font-size:14px; min-width:0; padding-top:12px; border-top:1px solid var(--rule); display:grid; grid-template-columns:minmax(0,1fr); gap:10px; container-type:inline-size }
+.ghc-layout button { font:inherit; color:inherit; border:none; background:transparent; border-radius:8px; padding:0 10px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; min-height:34px; flex:none }
+.ghc-layout button:disabled { opacity:.32; cursor:default }
+.ghc-layout button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+.ghc-layout header,.ghc-layout footer,.ghc-layout .gp-row { display:flex; align-items:center; gap:6px }
+.ghc-layout header strong { flex:1; font-size:15px; font-weight:600 }
+.ghc-layout .gp-count { font-size:12px; font-variant-numeric:tabular-nums; color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,transparent); padding:3px 9px; border-radius:16px }
+.ghc-layout .gp-presets { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); background:var(--wash); border-radius:11px; padding:3px; gap:2px }
+.ghc-layout .gp-presets button { color:var(--muted); padding:0 2px; font-weight:500; font-size:13px }
+.ghc-layout .gp-presets button[aria-pressed=true] { background:var(--dsw-alias-bg-layer-3); color:var(--accent); box-shadow:0 1px 4px var(--rule),inset 0 0 0 1px var(--rule); font-weight:600 }
+.ghc-layout .gp-hint,.ghc-layout [role=status] { font-size:12px; line-height:1.45; color:var(--muted) }
+.ghc-layout .gp-list { max-height:min(43vh,390px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; border:1px solid var(--rule); border-radius:12px }
+.ghc-layout .gp-row { min-height:46px; padding:0 7px 0 0; gap:0; position:relative }
+.ghc-layout .gp-row + .gp-row:before { content:''; position:absolute; top:0; left:36px; right:12px; height:1px; background:var(--dsw-alias-border-l1) }
+.ghc-layout .gp-grip { display:grid; place-items:center; width:36px; height:44px; cursor:grab; touch-action:none; user-select:none; color:var(--dsw-alias-label-tertiary); flex:none }
+.ghc-layout .gp-name { flex:1; min-width:0; line-height:1.35; padding:7px 3px; overflow-wrap:anywhere; font-weight:500 }
+.ghc-layout .gp-row button { width:34px; padding:0; color:var(--muted) }
+.ghc-layout .gp-row[data-muted=true] .gp-name { color:var(--muted); text-decoration:line-through; opacity:.75 }
+.ghc-layout .gp-row[data-muted=true] button:last-child,.ghc-layout .gp-reset { color:var(--accent) }
+.ghc-layout .gp-row[data-drop=true] { background:color-mix(in srgb,var(--accent) 10%,transparent); box-shadow:inset 0 var(--edge) var(--accent) }
+.ghc-layout footer { flex-wrap:wrap; font-size:13px }
+.ghc-layout footer .gp-save { background:var(--accent); color:var(--dsw-alias-label-on-color); padding:0 18px; border-radius:18px; font-weight:500 }
+.ghc-layout .gp-reset { padding:0 4px; margin-right:10px }
+.ghc-layout [data-dirty=true]::before { content:''; display:inline-block; width:6px; height:6px; margin:0 6px 2px 0; background:var(--accent); border-radius:50% }
+@media (hover:hover) and (pointer:fine) {
+ .ghc-layout .gp-row:not(:hover):not(:focus-within) .gp-arrow { opacity:0 }
+ .ghc-layout .gp-row:hover,.ghc-layout button:not(:disabled):not(.gp-save):hover { background:var(--wash) }
+ .ghc-layout .gp-row button:not(:disabled):hover { color:var(--accent) }
+}
+@container (max-width:360px) {
+ .ghc-layout .gp-row { font-size:13px; padding-right:3px }
+ .ghc-layout .gp-presets button { font-size:12px }
+ .ghc-layout .gp-grip { width:31px }
+ .ghc-layout footer { gap:3px }
+}
+`;
+
+export function PickerEditor({ accountId, t, busy }) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState();
   const [draft, setDraft] = useState();
@@ -34,7 +82,6 @@ export function PickerEditor({ accountId, t, styles, busy }) {
   const list = useRef(null);
   useEffect(() => () => { if (drag.current) cancelAnimationFrame(drag.current.frame); }, []);
   const locked = busy || status === 'loading';
-  const button = { ...styles.button, ...styles.secondary, padding: '0 10px' };
   const request = async action => {
     setStatus('loading');
     try {
@@ -48,8 +95,8 @@ export function PickerEditor({ accountId, t, styles, busy }) {
       setStatus(action === 'save' ? 'savedPicker' : '');
     } catch { setStatus('pickerError'); }
   };
-  if (!open) return <button type="button" style={{ ...button, alignSelf: 'flex-start' }} disabled={busy}
-    onClick={() => { setOpen(true); void request('preview'); }}>{t('editPicker')}</button>;
+  if (!open) return <div className="ghc-layout"><style>{css}</style><button type="button" style={{ gap: 9, padding: '0 4px' }} disabled={busy}
+    onClick={() => { setOpen(true); void request('preview'); }}><Icon name="sliders" /><span style={{ flex: 1, textAlign: 'start' }}>{t('editPicker')}</span><Icon name="right" /></button></div>;
 
   const ids = data ? sortCopilotModels(data.presets[draft.modelSort].map(id => ({ id })),
     { pinnedModels: draft.pinnedModels }).map(row => row.id) : [];
@@ -57,9 +104,10 @@ export function PickerEditor({ accountId, t, styles, busy }) {
   const hidden = new Set(draft?.hiddenModels);
   const count = ids.filter(id => !hidden.has(id)).length;
   const dirty = JSON.stringify(draft) !== JSON.stringify(data?.layout);
+  const hint = draft?.pinnedModels.length ? 'customHint' : ({ 'latest-first': 'latestHint', family: 'familyHint', category: 'categoryHint' })[draft?.modelSort] ?? 'dragHint';
   function change(patch) { setDraft({ ...draft, ...patch }); setStatus(''); }
   function move(from, to) {
-    if (!locked && from !== to) change({ pinnedModels: moveModel(ids, from, to) });
+    if (!locked && from !== to) change({ pinnedModels: moveModel(ids, from, to, draft.pinnedModels) });
   }
   function release() {
     if (drag.current) cancelAnimationFrame(drag.current.frame);
@@ -79,27 +127,24 @@ export function PickerEditor({ accountId, t, styles, busy }) {
     }
     if (speed) active.frame = requestAnimationFrame(track);
   }
-  return <section aria-label={t('picker')} style={{ display: 'grid', gap: 10, minWidth: 0, borderTop: border, paddingTop: 12 }}>
-    <div style={line}>
-      <strong style={fill}>{t('picker')}</strong>
-      {data && <span style={styles.muted}>{count}/{ids.length} {t('visible')} · {t(draft.pinnedModels.length ? 'custom' : draft.modelSort)}</span>}
-    </div>
+  return <section className="ghc-layout" aria-label={t('picker')}>
+    <style>{css}</style>
+    <header><Icon name="sliders" /><strong>{t('picker')}</strong>
+      {draft?.pinnedModels.length > 0 && <span className="gp-hint">{t('custom')}</span>}
+      {data && <span className="gp-count">{count} / {ids.length} {t('visible')}</span>}
+    </header>
     {data && !ids.length && <span>{t('emptyPicker')}</span>}
     {!!ids.length && <>
-      <div style={line}>
-        <span style={styles.muted}>{t('preset')}</span>
-        <select aria-label={t('preset')} style={{ ...styles.input, minWidth: 0 }} value={draft.pinnedModels.length ? '' : draft.modelSort} disabled={locked}
-          onChange={event => { change({ modelSort: event.target.value, pinnedModels: [] }); list.current.scrollTop = 0; }}>
-          <option value="" disabled>{t('custom')}</option>
-          {Object.keys(data.presets).map(mode => <option key={mode} value={mode}>{t(mode)}</option>)}
-        </select>
+      <div className="gp-presets" role="group" aria-label={t('preset')}>
+        {Object.keys(data.presets).map(mode => <button key={mode} type="button" disabled={locked}
+          aria-pressed={!draft.pinnedModels.length && draft.modelSort === mode}
+          onClick={() => { change({ modelSort: mode, pinnedModels: [] }); list.current.scrollTop = 0; }}>{t(mode)}</button>)}
       </div>
-      <span style={styles.muted}>{t('dragHint')}</span>
-      <div ref={list} style={{ maxHeight: 'min(42vh, 380px)', overflowY: 'auto', overscrollBehavior: 'contain', border, borderRadius: 10 }}>
-        {ids.map((id, i) => <div key={id} data-picker-index={i} style={{ ...line, flexWrap: 'nowrap', padding: 4,
-          borderTop: i ? border : undefined, background: target === i ? 'var(--dsw-alias-bg-skeleton)' : undefined,
-          boxShadow: target === i ? `inset 0 ${i > drag.current?.from ? -2 : 2}px var(--dsw-alias-state-business-primary, currentColor)` : undefined }}>
-          <span title={t('drag')} aria-hidden="true" style={{ cursor: 'grab', touchAction: 'none', userSelect: 'none', padding: '9px 6px' }}
+      <span className="gp-hint">{t(hint)}</span>
+      <div ref={list} className="gp-list">
+        {ids.map((id, i) => <div key={id} className="gp-row" data-picker-index={i} data-muted={hidden.has(id)} data-drop={target === i}
+          style={{ '--edge': i > drag.current?.from ? '-2px' : '2px' }}>
+          <span className="gp-grip" title={t('drag')} aria-hidden="true"
             onPointerDown={e => {
               if (locked || e.button !== 0 || !e.isPrimary) return;
               e.currentTarget.setPointerCapture(e.pointerId); drag.current = { from: i, to: i };
@@ -110,23 +155,23 @@ export function PickerEditor({ accountId, t, styles, busy }) {
             }} onPointerUp={() => {
               const drop = drag.current; release();
               if (drop && drop.to !== null) move(drop.from, drop.to);
-            }} onLostPointerCapture={release} onPointerCancel={release}>⠿</span>
-          <span style={{ ...fill, opacity: hidden.has(id) ? 0.55 : 1, textDecoration: hidden.has(id) ? 'line-through' : undefined }}>{names.get(id)}</span>
-          {[-1, 1].map(delta => <button key={delta} type="button" style={button} aria-label={`${t(delta < 0 ? 'up' : 'down')} ${names.get(id)}`}
-            disabled={locked || !ids[i + delta]} onClick={() => move(i, i + delta)}>{delta < 0 ? '↑' : '↓'}</button>)}
-          <button type="button" style={button} disabled={locked || (!hidden.has(id) && count === 1)}
+            }} onLostPointerCapture={release} onPointerCancel={release}><Icon name="grip" /></span>
+          <span className="gp-name">{names.get(id)}</span>
+          {[-1, 1].map(delta => <button key={delta} type="button" className="gp-arrow" title={t(delta < 0 ? 'up' : 'down')} aria-label={`${t(delta < 0 ? 'up' : 'down')} ${names.get(id)}`}
+            disabled={locked || !ids[i + delta]} onClick={() => move(i, i + delta)}><Icon name={delta < 0 ? 'up' : 'down'} /></button>)}
+          <button type="button" title={t(hidden.has(id) ? 'show' : 'hide')} disabled={locked || (!hidden.has(id) && count === 1)}
             aria-label={`${t(hidden.has(id) ? 'show' : 'hide')} ${names.get(id)}`}
             onClick={() => { if (hidden.has(id)) hidden.delete(id); else hidden.add(id); change({ hiddenModels: [...hidden] }); }}>
-            {t(hidden.has(id) ? 'show' : 'hide')}</button>
+            <Icon name={hidden.has(id) ? 'off' : 'eye'} /></button>
         </div>)}
       </div>
     </>}
-    <div style={line}>
-      {hidden.size > 0 && <button type="button" disabled={locked} style={button} onClick={() => change({ hiddenModels: [] })}>{t('showAll')}</button>}
-      <span role="status" style={{ ...styles.muted, ...fill }}>{status ? t(status) : dirty ? t('dirtyPicker') : ''}</span>
-      {status === 'pickerError' && <button type="button" style={button} onClick={() => request('preview')}>{t('reloadPicker')}</button>}
-      <button type="button" style={button} disabled={locked} onClick={() => { setOpen(false); setData(undefined); setDraft(undefined); }}>{t('cancel')}</button>
-      <button type="button" style={{ ...styles.button, ...styles.primary }} disabled={locked || !dirty || !count} onClick={() => request('save')}>{t('savePicker')}</button>
-    </div>
+    <footer>
+      {hidden.size > 0 && <button type="button" disabled={locked} className="gp-reset" onClick={() => change({ hiddenModels: [] })}>{t('showAll')}</button>}
+      <span role="status" data-dirty={dirty && !status} style={{ flex: status === 'pickerError' ? '1 0 100%' : 1 }}>{status ? t(status) : dirty ? t('dirtyPicker') : ''}</span>
+      {status === 'pickerError' && <button type="button" onClick={() => request('preview')}>{t('reloadPicker')}</button>}
+      <button type="button" disabled={locked} onClick={() => { setOpen(false); setData(undefined); setDraft(undefined); }}>{t('cancel')}</button>
+      <button type="button" className="gp-save" disabled={locked || !dirty || !count} onClick={() => request('save')}>{t('savePicker')}</button>
+    </footer>
   </section>;
 }

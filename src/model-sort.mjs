@@ -81,7 +81,7 @@ export function isValidModelPickerMetaMap(value) {
  * numeric version vector:
  * - `gpt-6.3-astra`   -> `{ family: "gpt", series: "astra", version: [6, 3] }`
  * - `gpt-6-astra`     -> `{ family: "gpt", series: "astra", version: [6] }`
- * - `mai-code-2.1`    -> `{ family: "mai", series: "code", version: [2, 1] }`
+ * - `mai-code-2`      -> `{ family: "mai", series: "code", version: [2] }`
  * - `mai-code-2-flash`-> `{ family: "mai", series: "code-flash", version: [2] }`
  * - `claude-opus-5.5` -> `{ family: "claude", series: "opus", version: [5, 5] }`
  * - `gemini-4-neon`   -> `{ family: "gemini", series: "neon", version: [4] }`
@@ -226,7 +226,7 @@ export function sortCopilotModels(models, { mode = "config", metadataById, pinne
       if (fam !== 0) return fam;
       if (latestA === 0) {
         // Within current-generation top tier: cost/tier descending
-        // (e.g. Astra > Sol > Terra > Luna, Opus > Sonnet > Haiku, Code 2.1 > Code 2 Flash).
+        // (e.g. Astra > Sol > Terra > Luna, Opus > Sonnet > Haiku).
         const cost = compareCostDesc(a.meta, b.meta);
         if (cost !== 0) return cost;
         const cat = categoryRankOf(a.meta) - categoryRankOf(b.meta);
@@ -277,8 +277,12 @@ export function pickerRows(models, layout, metadataById) {
     .filter(model => !hidden.has(model.id));
 }
 
-export function moveModel(ids, from, to) {
+// Keep the slots of temporarily unavailable models while rearranging the visible catalog.
+export function moveModel(ids, from, to, previous = []) {
   const next = [...ids];
   if (from >= 0 && to >= 0 && from < ids.length && to < ids.length) next.splice(to, 0, ...next.splice(from, 1));
-  return next;
+  const present = new Set(ids);
+  let index = 0;
+  const kept = previous.map(id => present.has(id) ? next[index++] : id);
+  return [...kept, ...next.slice(index)];
 }
