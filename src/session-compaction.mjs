@@ -78,8 +78,23 @@ const effectiveSummary = (config, target) => {
     ? config.modelPolicies.find((item) => item.provider === "github-copilot" && item.model === target.model) : undefined);
   const provider = inherited?.summarizationProvider ?? config.summarizationProvider;
   const model = inherited?.summarizationModel ?? config.summarizationModel;
-  return { provider: provider === "" ? target.provider : provider, model: provider === "" ? target.model : model,
+  const summary = { provider: provider === "" ? target.provider : provider, model: provider === "" ? target.model : model,
     maxTokens: inherited?.maxTokens ?? config.maxTokens };
+  // DSH >=0.4 adds minSummaryTokens, maxSummaryOmissions and summaryToolResultLimits
+  // to BasicCompactionConfig. Forward per-model values only when present so DSH 0.3
+  // strict key validation stays intact and small-window policies never inherit a
+  // top-level minSummaryTokens greater than the policy's maxTokens.
+  const minSummaryTokens = inherited?.minSummaryTokens ?? config.minSummaryTokens;
+  if (minSummaryTokens !== undefined) {
+    summary.minSummaryTokens = typeof summary.maxTokens === "number"
+      ? Math.min(minSummaryTokens, summary.maxTokens) : minSummaryTokens;
+  }
+  const maxSummaryOmissions = inherited?.maxSummaryOmissions ?? config.maxSummaryOmissions;
+  if (maxSummaryOmissions !== undefined) summary.maxSummaryOmissions = maxSummaryOmissions;
+  if (inherited?.summaryToolResultLimits !== undefined || config.summaryToolResultLimits !== undefined) {
+    summary.summaryToolResultLimits = { ...(config.summaryToolResultLimits ?? {}), ...(inherited?.summaryToolResultLimits ?? {}) };
+  }
+  return summary;
 };
 
 /** Only native summarize() is overridden. Pin from public step/request payloads,
@@ -132,7 +147,10 @@ export function createSessionCompactionEngine({ BasicCompactionEngine, Context, 
       this.copilotAssertRoute(selected);
       const summary = effectiveSummary(this.config, selected);
       const controls = { ...copy(this.config), modelPolicies: [], auto: false,
-        summarizationProvider: summary.provider, summarizationModel: summary.model, maxTokens: summary.maxTokens };
+        summarizationProvider: summary.provider, summarizationModel: summary.model, maxTokens: summary.maxTokens,
+        ...(summary.minSummaryTokens === undefined ? {} : { minSummaryTokens: summary.minSummaryTokens }),
+        ...(summary.maxSummaryOmissions === undefined ? {} : { maxSummaryOmissions: summary.maxSummaryOmissions }),
+        ...(summary.summaryToolResultLimits === undefined ? {} : { summaryToolResultLimits: summary.summaryToolResultLimits }) };
       // A child native helper preserves its own prompt, assembler/error/framing
       // behavior and exact reported route; no private summarizer is copied.
       let helper;

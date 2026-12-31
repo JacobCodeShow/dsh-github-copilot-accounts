@@ -101,11 +101,11 @@ test("malformed or inconsistent persisted metadata cannot restore an epoch",asyn
 
 function observer(f,{ownsAgent}={}){
   const hooks=new Map();let releases=0;
-  const ctx={on(name,fn,options){assert.ok(["agent/request","agent/request-error"].includes(name));assert.deepEqual(options,{prepend:true,global:true});hooks.set(name,fn);return()=>{releases++;};}};
+  const ctx={on(name,fn,options){assert.ok(["agent/request","agent/request-finish","agent/request-error"].includes(name));assert.deepEqual(options,{prepend:true,global:true});hooks.set(name,fn);return()=>{releases++;};}};
   f.manager.observeFailures(ctx,{isManagedProvider:(provider)=>[RA,RB,GLOBAL_COPILOT_ROUTE].includes(provider),ownsAgent});
   let selected={provider:RA,model:"model"};
   const agent={session:f.owner,rootRealm:true,model:{current:()=>selected}};
-  return{agent,request:hooks.get("agent/request"),error:hooks.get("agent/request-error"),select:(provider,model="model")=>{selected={provider,model};},releases:()=>releases};
+  return{agent,request:hooks.get("agent/request"),finish:hooks.get("agent/request-finish"),error:hooks.get("agent/request-error"),select:(provider,model="model")=>{selected={provider,model};},releases:()=>releases};
 }
 
 test("correlated switch failure preserves native retry/error flow and publishes only safe identifiers",async()=>{
@@ -119,7 +119,7 @@ test("correlated switch failure preserves native retry/error flow and publishes 
   const notice=f.manager.notice("s");assert.equal(notice.code,"ACCOUNT_REQUEST_FAILED");assert.equal(notice.accountId,B);assert.equal(notice.logicalProvider,RB);assert.equal(JSON.stringify(notice).includes("FAKE_PRIVATE_URL"),false);
   await o.error(payload,async()=>undefined);assert.deepEqual(f.manager.notice("s"),notice);
   assert.equal((await f.manager.scopeForRequest(input())).replayEpoch,a.replayEpoch);
-  await f.manager.dispose();assert.equal(o.releases(),2);assert.equal(f.registry.handles[0].disposed,true);
+  await f.manager.dispose();assert.equal(o.releases(),3);assert.equal(f.registry.handles[0].disposed,true);
   await assert.rejects(f.manager.scopeForRequest(input()),(error)=>error.code==="ACCOUNT_REQUEST_STATE_UNAVAILABLE");
 });
 
@@ -163,4 +163,38 @@ test("auxiliary scopes never replace the matching conversation request plan",asy
   await o.request(payload,async()=>({provider:RB,model:"model"}));await f.manager.scopeForRequest(input(B,RB));
   await f.manager.scopeForRequest(input(A,RA,{purpose:"compaction"}));await o.error(payload,async()=>undefined);
   assert.equal(f.manager.notice("s").accountId,B);await f.manager.dispose();
+});
+
+test("DSH 0.4 agent/request-finish ignores non-error finishes and handles error finishes via config.provider",async()=>{
+  const f=await fixture(),a=await f.manager.scopeForRequest(input());success(f.owner,a);const o=observer(f);o.select(RB);
+  const reqPayload={agent:o.agent,turn:2,step:1,signal:new AbortController().signal};
+  await o.request(reqPayload,async()=>({provider:RB,model:"model"}));
+  await f.manager.scopeForRequest(input(B,RB));
+  // Successful or max-tokens finishes must not reset transport or raise a failure notice.
+  const okFinish={agent:o.agent,turn:2,step:1,config:{provider:RB,model:"model"},reason:{kind:"stop"},signal:reqPayload.signal};
+  assert.equal(await o.finish(okFinish,async()=>undefined),undefined);
+  const cutFinish={...okFinish,reason:{kind:"max-tokens",maxTokens:2048}};
+  const retryWithHook={kind:"retry",beforeResend:async()=>{}};
+  assert.equal(await o.finish(cutFinish,async()=>retryWithHook),retryWithHook);
+  assert.equal(f.manager.notice("s"),null);
+  assert.equal((await f.manager.scopeForRequest(input())).transportSessionId,a.transportSessionId);
+  // Retried error finish must not emit a terminal failure notice or reset transport.
+  const errFinish={...okFinish,reason:{kind:"error",failure:{code:"RATE_LIMIT",message:"FAKE_PRIVATE_URL"}}};
+  const retry={kind:"retry"};
+  assert.equal(await o.finish(errFinish,async()=>retry),retry);
+  assert.equal(f.manager.notice("s"),null);
+  assert.equal((await f.manager.scopeForRequest(input())).transportSessionId,a.transportSessionId);
+  // Terminal error finish resets transport and publishes safe switch-failure notice, deduplicated across hooks.
+  assert.equal(await o.finish(errFinish,async()=>undefined),undefined);
+  const notice=f.manager.notice("s");
+  assert.equal(notice.code,"ACCOUNT_REQUEST_FAILED");
+  assert.equal(notice.accountId,B);
+  assert.equal(notice.logicalProvider,RB);
+  assert.equal(JSON.stringify(notice).includes("FAKE_PRIVATE_URL"),false);
+  const after=await f.manager.scopeForRequest(input());
+  assert.notEqual(after.transportSessionId,a.transportSessionId);
+  assert.equal(after.replayEpoch,a.replayEpoch);
+  await o.error({agent:o.agent,provider:RB,turn:2,step:1,signal:reqPayload.signal},async()=>undefined);
+  assert.deepEqual(f.manager.notice("s"),notice);
+  await f.manager.dispose();
 });
