@@ -164,3 +164,52 @@ test('actual patch never enables a disabled native entry or makes account Remote
   assert.ok(!host.match(/ctx\.inject\(\([^)]*copilotSessionCompaction/));
   assert.ok(!host.includes('"copilotSessionCompaction"'));
 });
+
+test('summarize forwards DSH 0.4 per-model minSummaryTokens/limits without injecting unknown keys on 0.3',async()=>{
+  const seenControls=[];
+  class FakeBasic {
+    constructor(ctx,config){
+      if(config.minSummaryTokens!==undefined&&config.minSummaryTokens>config.maxTokens){
+        throw new Error(`minSummaryTokens (${config.minSummaryTokens}) exceeds maxTokens (${config.maxTokens})`);
+      }
+      this.ctx=ctx;this.config=config;seenControls.push(config);
+    }
+    async summarize(){return{provider:this.config.summarizationProvider,model:this.config.summarizationModel};}
+  }
+  class FakeContext {}
+  const session={id:'s1',requestHeader:()=>({config:{provider:A,model:'small'}})};
+  const services={llm:{},sessions:{get:(id)=>id==='s1'?session:undefined},tokenMeter:{}};
+  const makeCtx=()=>{
+    const c={
+      get:(name)=>services[name],
+      on:()=>()=>{},
+      isolate:()=>c,
+      plugin:(def)=>{
+        let state=0;
+        return{
+          get state(){return state;},
+          async await(){if(state===0){def.apply(makeCtx());state=2;}},
+          async dispose(){state=3;},
+        };
+      },
+    };
+    return c;
+  };
+  const Derived=createSessionCompactionEngine({BasicCompactionEngine:FakeBasic,Context:FakeContext});
+  const agent={ctx:makeCtx(),session,status:'idle',model:{current:()=>({provider:B,model:'small'})}};
+  // DSH 0.4 config with top-level minSummaryTokens: 16384 and small-window per-model policy
+  const v04=new Derived(makeCtx(),{
+    summarizationProvider:'',summarizationModel:'',maxTokens:65536,minSummaryTokens:16384,
+    maxSummaryOmissions:3,summaryToolResultLimits:{thresholdChars:2048,headChars:1536,tailChars:448},
+    modelPolicies:[{provider:B,model:'small',maxTokens:4096,minSummaryTokens:1024,maxSummaryOmissions:1,summaryToolResultLimits:{headChars:512}}],
+  });
+  await v04.summarize({messages:[]},agent);
+  const child04=seenControls.at(-1);
+  assert.equal(child04.maxTokens,4096);assert.equal(child04.minSummaryTokens,1024);
+  assert.equal(child04.maxSummaryOmissions,1);assert.deepEqual(child04.summaryToolResultLimits,{thresholdChars:2048,headChars:512,tailChars:448});
+  // DSH 0.3 config without 0.4 fields must not inject undefined/unknown keys
+  const v03=new Derived(makeCtx(),{summarizationProvider:'',summarizationModel:'',maxTokens:4096,modelPolicies:[]});
+  await v03.summarize({messages:[]},agent);
+  const child03=seenControls.at(-1);
+  assert.equal('minSummaryTokens' in child03,false);assert.equal('maxSummaryOmissions' in child03,false);assert.equal('summaryToolResultLimits' in child03,false);
+});

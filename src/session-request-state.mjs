@@ -189,27 +189,39 @@ export async function createSessionRequestState({ sessionProjections, Schema, re
         } catch { /* observation never changes the proposed native request */ }
         return request;
       }, { prepend: true, global: true });
-      const releaseError = ctx.on("agent/request-error", async (payload, next) => {
-        const decision = await next(); // Never add retry or hide the framework's decision/error.
+      const recordFailure = (payload, decision, provider) => {
         try {
-          if (closed || !owned(payload?.agent) || decision?.kind === "retry" || payload?.signal?.aborted || isManagedProvider(payload?.provider) !== true) return decision;
+          if (closed || !owned(payload?.agent) || decision?.kind === "retry" || payload?.signal?.aborted || isManagedProvider(provider) !== true) return;
           const id = payload?.agent?.session?.id;
-          if (!string(id)) return decision;
-          const identity = JSON.stringify([payload.turn, payload.step, payload.provider]);
+          if (!string(id)) return;
+          const identity = JSON.stringify([payload.turn, payload.step, provider]);
           if (seen.get(id) !== identity) {
             seen.set(id, identity);
             const ticket = requestTickets.get(id), plan = ticket?.scope;
             const selected = payload.agent.model?.current?.();
             const currentSelection = selected === undefined || selected.provider === plan?.logicalProvider && selected.model === plan?.model;
             const showNotice = plan?.switchSensitive === true && ticket.turn === payload.turn && ticket.step === payload.step
-              && ticket.provider === payload.provider && plan.logicalProvider === payload.provider && currentSelection;
+              && ticket.provider === provider && plan.logicalProvider === provider && currentSelection;
             reset(id, { turn: payload.turn, step: payload.step, notice: showNotice,
               accountId: plan?.accountId, logicalProvider: plan?.logicalProvider, model: plan?.model });
           }
         } catch { /* an observer/classifier must never change native retry/error flow */ }
+      };
+      // DSH >=0.4 replaced `agent/request-error` with `agent/request-finish`
+      // (`reason.kind` + `config.provider`). Listen to both so 0.3 and 0.4
+      // runtimes both reset failure state without double-firing.
+      const releaseFinish = ctx.on("agent/request-finish", async (payload, next) => {
+        const decision = await next(); // Never add retry or hide the framework's decision/error.
+        const kind = payload?.reason?.kind;
+        if (kind === "error" || kind === "aborted") recordFailure(payload, decision, payload?.config?.provider ?? payload?.provider);
         return decision;
       }, { prepend: true, global: true });
-      const dispose = () => { failureListeners.delete(dispose); releaseRequest(); releaseError(); seen.clear(); requestTickets.clear(); if (observeRelease === dispose) observeRelease = undefined; };
+      const releaseError = ctx.on("agent/request-error", async (payload, next) => {
+        const decision = await next(); // Never add retry or hide the framework's decision/error.
+        recordFailure(payload, decision, payload?.provider);
+        return decision;
+      }, { prepend: true, global: true });
+      const dispose = () => { failureListeners.delete(dispose); releaseRequest(); releaseFinish(); releaseError(); seen.clear(); requestTickets.clear(); if (observeRelease === dispose) observeRelease = undefined; };
       observeRelease = dispose; failureListeners.add(dispose); return dispose;
     },
     async dispose() { if (closed) return; closed = true; for (const release of [...failureListeners]) release(); resetEpochs.clear(); replayResets.clear(); notices.clear(); requestTickets.clear(); lastOrdinaryScopes.clear(); await projection.dispose(); },
